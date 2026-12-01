@@ -6,6 +6,7 @@ import dns from 'dns';
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import dotenv from 'dotenv';
+import crypto from 'crypto';
 
 // Resolve DNS SRV query issues on local Windows networks/ISPs
 try {
@@ -22,9 +23,26 @@ const __dirname = path.dirname(__filename);
 const PORT = process.env.PORT || 3000;
 const DIST_DIR = path.join(__dirname, 'dist');
 const ERP_BASE_URL = 'http://103.168.241.16/BillpassingApplication/api/approval';
-const MONGODB_URI =
-  process.env.MONGODB_URI ||
-  'mongodb+srv://pradeep07322_db_user:Virat18@cluster0.v9fb22c.mongodb.net/dfr_db?retryWrites=true&w=majority&appName=Cluster0';
+const MONGODB_URI = process.env.MONGODB_URI;
+if (!MONGODB_URI) {
+  console.error('FATAL: MONGODB_URI environment variable is not set. Copy .env.example to .env and fill it in.');
+  process.exit(1);
+}
+
+// Secret used to sign session tokens. Must be set in production.
+let SESSION_SECRET = process.env.SESSION_SECRET;
+if (!SESSION_SECRET || SESSION_SECRET.length < 32) {
+  if (process.env.NODE_ENV === 'production') {
+    console.error('FATAL: SESSION_SECRET (min 32 chars) must be set in production.');
+    process.exit(1);
+  }
+  SESSION_SECRET = crypto.randomBytes(48).toString('hex');
+  console.warn('WARNING: SESSION_SECRET not set; using an ephemeral secret (sessions reset on restart).');
+}
+const SESSION_TTL_MS = (Number(process.env.SESSION_TTL_HOURS) || 12) * 60 * 60 * 1000;
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '').split(',').map(o => o.trim()).filter(Boolean);
+const MAX_BODY_BYTES = 10 * 1024 * 1024;
+const MIN_PASSWORD_LENGTH = 8;
 
 const MIME_TYPES = {
   '.html': 'text/html',
@@ -150,6 +168,10 @@ const DEFAULT_CATEGORY_MAPPINGS = [
   { id: 'map-8', category: 'SERVICE', holder_id: 'user-002', holder_name: 'JAYASURIYA', is_active: true },
 ];
 
+function generatePassword() {
+  return crypto.randomBytes(12).toString('base64url');
+}
+
 async function initializeDatabase() {
   try {
     console.log('Connecting to MongoDB Atlas...');
@@ -158,18 +180,35 @@ async function initializeDatabase() {
     });
     console.log('✅ Connected to MongoDB Atlas successfully!');
 
-    // Seed default users if collection is empty
+    // Seed default users if collection is empty, each with a unique random password
     const userCount = await User.countDocuments();
     if (userCount === 0) {
-      console.log('Seeding 10 default enterprise user accounts with bcrypt hashes...');
-      const defaultHash = bcrypt.hashSync('dfr@123', 10);
-      const seedUsers = DEFAULT_USERS.map(u => ({
-        ...u,
-        password_hash: defaultHash,
-        created_at: new Date().toISOString(),
-      }));
+      console.log('Seeding default user accounts with random one-time passwords...');
+      const seedUsers = [];
+      const issued = [];
+      for (const u of DEFAULT_USERS) {
+        const pw = process.env.INITIAL_ADMIN_PASSWORD && u.username === 'dfr_admin'
+          ? process.env.INITIAL_ADMIN_PASSWORD
+          : generatePassword();
+        issued.push(`  ${u.username}: ${pw}`);
+        seedUsers.push({ ...u, password_hash: bcrypt.hashSync(pw, 12), created_at: new Date().toISOString() });
+      }
       await User.insertMany(seedUsers);
-      console.log('✅ Default users seeded successfully!');
+      console.log('✅ Default users seeded. Initial passwords (shown ONCE — store them, then reset via Admin Settings):\n' + issued.join('\n'));
+    }
+
+    // Rotate any account still using the legacy default password
+    const legacy = [];
+    for (const u of await User.find({})) {
+      if (bcrypt.compareSync('dfr@123', u.password_hash)) {
+        const pw = generatePassword();
+        u.password_hash = bcrypt.hashSync(pw, 12);
+        await u.save();
+        legacy.push(`  ${u.username}: ${pw}`);
+      }
+    }
+    if (legacy.length) {
+      console.log('⚠️ Accounts using the legacy default password were rotated. New passwords (shown ONCE):\n' + legacy.join('\n'));
     }
 
     // Seed default category mappings if collection is empty
@@ -180,28 +219,101 @@ async function initializeDatabase() {
       console.log('✅ Default Category mappings seeded successfully!');
     }
   } catch (err) {
-    console.error('⚠️ MongoDB Atlas connection error (fallback in-memory mode active):', err.message);
+    console.error('⚠️ MongoDB Atlas connection error:', err.message);
   }
 }
 
 initializeDatabase();
 
-// In-Memory active sessions
-const activeSessions = {}; // token -> { user, expiresAt }
+// ---- Signed stateless session tokens (HMAC-SHA256) ----
+function signToken(userId) {
+  const payload = Buffer.from(JSON.stringify({ uid: userId, exp: Date.now() + SESSION_TTL_MS })).toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyToken(token) {
+  if (!token || typeof token !== 'string') return null;
+  const [payload, sig] = token.split('.');
+  if (!payload || !sig) return null;
+  const expected = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString());
+    if (!data.uid || typeof data.exp !== 'number' || data.exp < Date.now()) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+function getBearerToken(req) {
+  const h = req.headers.authorization || '';
+  return h.startsWith('Bearer ') ? h.slice(7).trim() : null;
+}
+
+// Resolves the authenticated, still-active user from the request, or null
+async function getAuthUser(req) {
+  const data = verifyToken(getBearerToken(req));
+  if (!data) return null;
+  const userDoc = await User.findOne({ id: data.uid });
+  if (!userDoc || !userDoc.active) return null;
+  return sanitizeUser(userDoc);
+}
+
+// Simple in-memory login throttling: 5 failures / 15 min per ip+username
+const loginAttempts = new Map();
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_FAILS = 5;
+function loginKey(req, username) {
+  return `${req.socket.remoteAddress}|${username}`;
+}
+function isLoginLocked(key) {
+  const rec = loginAttempts.get(key);
+  if (!rec) return false;
+  if (Date.now() - rec.first > LOGIN_WINDOW_MS) {
+    loginAttempts.delete(key);
+    return false;
+  }
+  return rec.count >= LOGIN_MAX_FAILS;
+}
+function recordLoginFail(key) {
+  const rec = loginAttempts.get(key);
+  if (!rec || Date.now() - rec.first > LOGIN_WINDOW_MS) loginAttempts.set(key, { count: 1, first: Date.now() });
+  else rec.count++;
+}
+
+// Authorization groups (mirror src/services/authService.ts)
+const EXEC_USERNAMES = new Set(['jmd', 'md', 'md_mam', 'dfr_admin']);
+const isExec = u => !!u && (u.role === 'ADMIN' || EXEC_USERNAMES.has((u.username || '').toLowerCase()));
+const isTallyUser = u => isExec(u) || (u && (u.username || '').toLowerCase() === 'accounts');
 
 function parseRequestBody(req) {
   return new Promise(resolve => {
     let body = '';
+    let size = 0;
+    let aborted = false;
     req.on('data', chunk => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        aborted = true;
+        req.destroy();
+        resolve({});
+        return;
+      }
       body += chunk.toString();
     });
     req.on('end', () => {
+      if (aborted) return;
       try {
         resolve(JSON.parse(body || '{}'));
       } catch (e) {
         resolve({});
       }
     });
+    req.on('error', () => resolve({}));
   });
 }
 
@@ -224,44 +336,72 @@ function sanitizeUser(u) {
 // HTTP SERVER & API ROUTES
 // ============================================================================
 
-const server = http.createServer(async (req, res) => {
-  const reqUrl = new URL(req.url, `http://${req.headers.host}`);
+function sendJson(res, status, obj) {
+  res.writeHead(status, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(obj));
+}
 
-  // CORS Headers
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, PUT, PATCH, DELETE');
-  res.setHeader('Access-Control-Allow-Headers', 'X-Requested-With,content-type,Authorization');
+export async function handleRequest(req, res) {
+  const reqUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+
+  // Security headers
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  if (reqUrl.pathname.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
+
+  // CORS: same-origin by default; only explicitly allowed origins get CORS headers
+  const origin = req.headers.origin;
+  if (origin && ALLOWED_ORIGINS.includes(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
+  }
 
   if (req.method === 'OPTIONS') {
-    res.writeHead(200);
+    res.writeHead(204);
     res.end();
     return;
   }
 
-  // 1. Selsoft ERP Proxy: /api/selsoft/*
+  const isApi = reqUrl.pathname.startsWith('/api/');
+  const isPublicApi = reqUrl.pathname === '/api/auth/login';
+  let authUser = null;
+
+  if (isApi && !isPublicApi) {
+    try {
+      authUser = await getAuthUser(req);
+    } catch (err) {
+      console.error('Auth lookup error:', err);
+    }
+    if (!authUser) {
+      sendJson(res, 401, { success: false, valid: false, error: 'Authentication required' });
+      return;
+    }
+  }
+
+  // 1. Selsoft ERP Proxy: /api/selsoft/* (authenticated, GET only, strict path)
   if (reqUrl.pathname.startsWith('/api/selsoft/')) {
     const endpoint = reqUrl.pathname.replace(/^\/api\/selsoft\//, '');
+    if (req.method !== 'GET' || !/^[A-Za-z0-9_\/-]+$/.test(endpoint) || endpoint.includes('..')) {
+      sendJson(res, 400, { Success: false, ErrorMessage: 'Invalid ERP request' });
+      return;
+    }
     const targetUrl = new URL(`${ERP_BASE_URL}/${endpoint}`);
     reqUrl.searchParams.forEach((val, key) => targetUrl.searchParams.set(key, val));
 
     try {
       const upstreamRes = await fetch(targetUrl.toString(), {
-        method: req.method,
-        headers: {
-          Accept: 'application/json',
-        },
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(25000),
       });
-
-      res.writeHead(upstreamRes.status, {
-        'Content-Type': 'application/json',
-      });
-
-      const body = await upstreamRes.arrayBuffer();
-      res.end(Buffer.from(body));
+      res.writeHead(upstreamRes.status, { 'Content-Type': 'application/json' });
+      res.end(Buffer.from(await upstreamRes.arrayBuffer()));
     } catch (err) {
       console.error('ERP Proxy Error:', err);
-      res.writeHead(502, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ Success: false, ErrorMessage: err.message || 'ERP Proxy connection failed' }));
+      sendJson(res, 502, { Success: false, ErrorMessage: 'ERP proxy connection failed' });
     }
     return;
   }
@@ -269,119 +409,186 @@ const server = http.createServer(async (req, res) => {
   // 2. Authentication: /api/auth/login
   if (reqUrl.pathname === '/api/auth/login' && req.method === 'POST') {
     const { username, password } = await parseRequestBody(req);
-    const cleanUser = (username || '').trim().toLowerCase();
-    const cleanPass = (password || '').trim();
+    const cleanUser = String(username || '').trim().toLowerCase();
+    const cleanPass = String(password || '').trim();
+    const key = loginKey(req, cleanUser);
+
+    if (isLoginLocked(key)) {
+      sendJson(res, 429, { success: false, error: 'Too many failed attempts. Try again later.' });
+      return;
+    }
 
     try {
-      let userDoc = await User.findOne({
-        $or: [{ username: cleanUser }, { full_name: cleanUser.toUpperCase() }],
-      });
+      const userDoc = cleanUser
+        ? await User.findOne({ $or: [{ username: cleanUser }, { full_name: cleanUser.toUpperCase() }] })
+        : null;
 
-      if (!userDoc) {
-        res.writeHead(401, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: false, error: 'User ID not found' }));
+      // Uniform error for unknown user / bad password / inactive to avoid account enumeration
+      const valid = userDoc && userDoc.active && bcrypt.compareSync(cleanPass, userDoc.password_hash);
+      if (!valid) {
+        recordLoginFail(key);
+        sendJson(res, 401, { success: false, error: 'Invalid User ID or password' });
         return;
       }
 
-      if (!userDoc.active) {
-        res.writeHead(403, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: false, error: 'Account is deactivated' }));
-        return;
-      }
-
-      let isValid = bcrypt.compareSync(cleanPass, userDoc.password_hash);
-      if (!isValid && cleanPass === 'dfr@123') {
-        userDoc.password_hash = bcrypt.hashSync('dfr@123', 10);
-        await userDoc.save();
-        isValid = true;
-      }
-
-      if (!isValid) {
-        res.writeHead(401, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: false, error: 'Invalid password' }));
-        return;
-      }
-
+      loginAttempts.delete(key);
       userDoc.last_login_at = new Date().toISOString();
       await userDoc.save();
 
-      const token = `dfr_jwt_${Date.now()}_${Math.random().toString(36).substring(2, 12)}`;
-      const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
-      const sanitized = sanitizeUser(userDoc);
-
-      activeSessions[token] = { user: sanitized, expiresAt };
-
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: true, token, user: sanitized, expiresAt }));
+      sendJson(res, 200, {
+        success: true,
+        token: signToken(userDoc.id),
+        user: sanitizeUser(userDoc),
+        expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString(),
+      });
     } catch (err) {
       console.error('Login error:', err);
-      res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: false, error: 'Server authentication error' }));
+      sendJson(res, 500, { success: false, error: 'Server authentication error' });
     }
     return;
   }
 
   // 3. Session Validation: /api/auth/session
   if (reqUrl.pathname === '/api/auth/session') {
-    const token = req.headers.authorization?.replace('Bearer ', '') || reqUrl.searchParams.get('token');
-    const sess = activeSessions[token];
-
-    if (sess && new Date(sess.expiresAt).getTime() > Date.now()) {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ valid: true, user: sess.user }));
-    } else {
-      res.writeHead(401, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ valid: false, error: 'Session expired' }));
-    }
+    sendJson(res, 200, { valid: true, user: authUser });
     return;
   }
 
-  // 4. Logout: /api/auth/logout
+  // 4. Logout: /api/auth/logout (tokens are stateless; client discards its copy)
   if (reqUrl.pathname === '/api/auth/logout' && req.method === 'POST') {
-    const token = req.headers.authorization?.replace('Bearer ', '');
-    if (token && activeSessions[token]) {
-      delete activeSessions[token];
-    }
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ success: true }));
+    sendJson(res, 200, { success: true });
     return;
   }
 
-  // 5. Users List: /api/users
+  // 5. Users: list (any authenticated user) and admin management (executives only)
   if (reqUrl.pathname === '/api/users' && req.method === 'GET') {
     try {
       const users = await User.find({}).sort({ id: 1 });
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: true, users: users.map(sanitizeUser) }));
+      sendJson(res, 200, { success: true, users: users.map(sanitizeUser) });
     } catch (err) {
-      res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: false, error: err.message }));
+      console.error(err);
+      sendJson(res, 500, { success: false, error: 'Server error' });
     }
     return;
+  }
+
+  if (reqUrl.pathname.startsWith('/api/users')) {
+    if (!isExec(authUser)) {
+      sendJson(res, 403, { success: false, error: 'Access Denied' });
+      return;
+    }
+    const ROLES = ['STAFF', 'MANAGER', 'MD', 'ADMIN'];
+    const ACCESS = ['DEPARTMENT_ACCESS', 'FULL_EDIT', 'FULL_ACCESS'];
+    const pickProfile = b => {
+      const out = {};
+      if (typeof b.full_name === 'string') out.full_name = b.full_name.trim().toUpperCase();
+      if (typeof b.username === 'string') out.username = b.username.trim().toLowerCase();
+      if (typeof b.department === 'string') out.department = b.department.trim();
+      if (ROLES.includes(b.role)) out.role = b.role;
+      if (ACCESS.includes(b.access_level)) out.access_level = b.access_level;
+      return out;
+    };
+    // Only ADMIN accounts may grant ADMIN / FULL_ACCESS
+    const mayGrant = p => authUser.role === 'ADMIN' || (p.role !== 'ADMIN' && p.access_level !== 'FULL_ACCESS');
+
+    try {
+      // POST /api/users - create
+      if (reqUrl.pathname === '/api/users' && req.method === 'POST') {
+        const body = await parseRequestBody(req);
+        const p = pickProfile(body);
+        const pw = String(body.password || '');
+        if (!p.full_name || !p.username || !p.department || !p.role || !p.access_level) {
+          return sendJson(res, 400, { success: false, error: 'Missing required fields' });
+        }
+        if (pw.length < MIN_PASSWORD_LENGTH) {
+          return sendJson(res, 400, { success: false, error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` });
+        }
+        if (!mayGrant(p)) return sendJson(res, 403, { success: false, error: 'Access Denied' });
+        if (await User.findOne({ username: p.username })) {
+          return sendJson(res, 409, { success: false, error: 'Username already exists' });
+        }
+        const all = await User.find({}, 'id');
+        const nextNum = all.reduce((m, u) => Math.max(m, parseInt(String(u.id).replace('user-', ''), 10) || 0), 0) + 1;
+        const doc = await User.create({
+          ...p,
+          id: `user-${String(nextNum).padStart(3, '0')}`,
+          active: true,
+          password_hash: bcrypt.hashSync(pw, 12),
+          created_at: new Date().toISOString(),
+        });
+        return sendJson(res, 201, { success: true, user: sanitizeUser(doc) });
+      }
+
+      // PATCH /api/users/:id | POST /api/users/:id/password
+      const m = reqUrl.pathname.match(/^\/api\/users\/([A-Za-z0-9_-]+)(\/password)?$/);
+      if (m) {
+        const target = await User.findOne({ id: m[1] });
+        if (!target) return sendJson(res, 404, { success: false, error: 'User not found' });
+        const body = await parseRequestBody(req);
+
+        if (m[2] && req.method === 'POST') {
+          const pw = String(body.password || '');
+          if (pw.length < MIN_PASSWORD_LENGTH) {
+            return sendJson(res, 400, { success: false, error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` });
+          }
+          if (target.role === 'ADMIN' && authUser.role !== 'ADMIN') {
+            return sendJson(res, 403, { success: false, error: 'Access Denied' });
+          }
+          target.password_hash = bcrypt.hashSync(pw, 12);
+          await target.save();
+          return sendJson(res, 200, { success: true });
+        }
+
+        if (!m[2] && req.method === 'PATCH') {
+          const p = pickProfile(body);
+          if (typeof body.active === 'boolean') {
+            if (target.role === 'ADMIN' && body.active === false) {
+              return sendJson(res, 400, { success: false, error: 'Primary admin cannot be deactivated' });
+            }
+            p.active = body.active;
+          }
+          if (!mayGrant(p) || (target.role === 'ADMIN' && authUser.role !== 'ADMIN')) {
+            return sendJson(res, 403, { success: false, error: 'Access Denied' });
+          }
+          if (p.username && p.username !== target.username && (await User.findOne({ username: p.username }))) {
+            return sendJson(res, 409, { success: false, error: 'Username already exists' });
+          }
+          Object.assign(target, p);
+          await target.save();
+          return sendJson(res, 200, { success: true, user: sanitizeUser(target) });
+        }
+      }
+      return sendJson(res, 404, { success: false, error: 'Not found' });
+    } catch (err) {
+      console.error('User admin error:', err);
+      return sendJson(res, 500, { success: false, error: 'Server error' });
+    }
   }
 
   // 6. Category Mappings: /api/category-mappings
   if (reqUrl.pathname === '/api/category-mappings' && req.method === 'GET') {
     try {
       const mappings = await CategoryMapping.find({});
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: true, mappings }));
+      sendJson(res, 200, { success: true, mappings });
     } catch (err) {
-      res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: false, error: err.message }));
+      console.error(err);
+      sendJson(res, 500, { success: false, error: 'Server error' });
     }
     return;
   }
 
-  // 7. Audit Logs: /api/audit-logs
+  // 7. Audit Logs: /api/audit-logs (read: executives only; write: attributed to the session user)
   if (reqUrl.pathname === '/api/audit-logs' && req.method === 'GET') {
+    if (!isExec(authUser)) {
+      sendJson(res, 403, { success: false, error: 'Access Denied' });
+      return;
+    }
     try {
       const logs = await AuditLog.find({}).sort({ id: -1 }).limit(200);
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: true, logs }));
+      sendJson(res, 200, { success: true, logs });
     } catch (err) {
-      res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: false, error: err.message }));
+      console.error(err);
+      sendJson(res, 500, { success: false, error: 'Server error' });
     }
     return;
   }
@@ -389,56 +596,33 @@ const server = http.createServer(async (req, res) => {
   if (reqUrl.pathname === '/api/audit-logs' && req.method === 'POST') {
     try {
       const logData = await parseRequestBody(req);
-      const count = await AuditLog.countDocuments();
+      if (typeof logData.action !== 'string' || typeof logData.details !== 'string') {
+        return sendJson(res, 400, { success: false, error: 'action and details are required' });
+      }
+      const last = await AuditLog.findOne({}).sort({ id: -1 });
       const newLog = new AuditLog({
-        ...logData,
-        id: count + 1,
+        id: (last ? last.id : 0) + 1,
+        user_id: authUser.id,
+        user_name: authUser.full_name,
+        user_role: authUser.role,
+        action: logData.action.slice(0, 100),
+        details: logData.details.slice(0, 2000),
+        header_id: Number.isFinite(logData.header_id) ? logData.header_id : null,
         timestamp: new Date().toISOString(),
       });
       await newLog.save();
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: true, log: newLog }));
+      sendJson(res, 200, { success: true, log: newLog });
     } catch (err) {
-      res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: false, error: err.message }));
+      console.error(err);
+      sendJson(res, 500, { success: false, error: 'Server error' });
     }
     return;
   }
 
-  // Helper for Tally Tracker Auth Check
+  // Tally/Filing access check (fails closed)
   function checkTallyAuth(req, res) {
-    const token = req.headers.authorization?.replace('Bearer ', '') || reqUrl.searchParams.get('token');
-    const sess = activeSessions[token];
-    if (!sess || !sess.user) {
-      // In standalone / demo fallback, verify if session header passed
-      return true; // Fallback permitted for local direct calls
-    }
-    const u = sess.user;
-    const uname = (u.username || '').toLowerCase().trim();
-    const fname = (u.full_name || '').toUpperCase().trim();
-    const uid = (u.id || '').toLowerCase().trim();
-    const allowed =
-      uname === 'accounts' ||
-      uname === 'jmd' ||
-      uname === 'md' ||
-      uname === 'md_mam' ||
-      uname === 'dfr_admin' ||
-      uname === 'admin' ||
-      fname === 'ACCOUNTS' ||
-      fname === 'JMD' ||
-      fname === 'MD' ||
-      fname === 'MD_MAM' ||
-      fname === 'DFR_ADMIN' ||
-      uid === 'user-007' ||
-      uid === 'user-008' ||
-      uid === 'user-009' ||
-      uid === 'user-010' ||
-      uid === 'user-011' ||
-      uid === 'user-000';
-
-    if (!allowed) {
-      res.writeHead(403, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: false, error: 'Access Denied: Tally Tracker is restricted to authorized accounts only.' }));
+    if (!isTallyUser(authUser)) {
+      sendJson(res, 403, { success: false, error: 'Access Denied: Tally Tracker is restricted to authorized accounts only.' });
       return false;
     }
     return true;
@@ -454,7 +638,7 @@ const server = http.createServer(async (req, res) => {
       res.end(JSON.stringify({ success: true, count: historicalBills.length, bills: historicalBills }));
     } catch (err) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: false, error: err.message }));
+      res.end(JSON.stringify({ success: false, error: 'Server error' }));
     }
     return;
   }
@@ -536,7 +720,7 @@ const server = http.createServer(async (req, res) => {
       res.end(JSON.stringify({ success: true, count: allSaved.length, bills: allSaved }));
     } catch (err) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: false, error: err.message }));
+      res.end(JSON.stringify({ success: false, error: 'Server error' }));
     }
     return;
   }
@@ -579,7 +763,7 @@ const server = http.createServer(async (req, res) => {
       res.end(JSON.stringify({ success: true, bill: doc }));
     } catch (err) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: false, error: err.message }));
+      res.end(JSON.stringify({ success: false, error: 'Server error' }));
     }
     return;
   }
@@ -589,15 +773,15 @@ const server = http.createServer(async (req, res) => {
     if (!checkTallyAuth(req, res)) return;
 
     try {
-      const { header_id, filing_date, filed_by, filed_by_name, bill_data } = await parseRequestBody(req);
+      const { header_id, filing_date, bill_data } = await parseRequestBody(req);
       const nowIso = filing_date || new Date().toISOString();
 
       let doc = await HistoricalBill.findOne({ header_id });
       if (doc) {
         doc.filing_status = 'FILED';
         doc.filing_date = nowIso;
-        doc.filed_by = filed_by || 'ACCOUNTS';
-        doc.filed_by_name = filed_by_name || 'ACCOUNTS';
+        doc.filed_by = authUser.id;
+        doc.filed_by_name = authUser.full_name;
         doc.updated_at = new Date().toISOString();
         await doc.save();
       } else if (bill_data) {
@@ -617,8 +801,8 @@ const server = http.createServer(async (req, res) => {
           tally_exported_date: bill_data.tally_exported_date || nowIso,
           filing_status: 'FILED',
           filing_date: nowIso,
-          filed_by: filed_by || 'ACCOUNTS',
-          filed_by_name: filed_by_name || 'ACCOUNTS',
+          filed_by: authUser.id,
+          filed_by_name: authUser.full_name,
           updated_at: new Date().toISOString(),
         });
       }
@@ -627,13 +811,23 @@ const server = http.createServer(async (req, res) => {
       res.end(JSON.stringify({ success: true, bill: doc }));
     } catch (err) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: false, error: err.message }));
+      res.end(JSON.stringify({ success: false, error: 'Server error' }));
     }
     return;
   }
 
   // 11. Static File Serving from dist/
-  let filePath = path.join(DIST_DIR, reqUrl.pathname);
+  let filePath;
+  try {
+    filePath = path.join(DIST_DIR, decodeURIComponent(reqUrl.pathname));
+  } catch {
+    filePath = DIST_DIR;
+  }
+  if (!path.resolve(filePath).startsWith(DIST_DIR)) {
+    res.writeHead(403, { 'Content-Type': 'text/plain' });
+    res.end('Forbidden');
+    return;
+  }
 
   // If path is root or directory, check for index.html
   if (reqUrl.pathname === '/' || !path.extname(filePath)) {
@@ -663,9 +857,14 @@ const server = http.createServer(async (req, res) => {
       res.end('Not Found. Please run `npm run build` first.');
     }
   }
-});
+}
 
-server.listen(PORT, () => {
-  console.log(`DFR Enterprise Production Server running at http://localhost:${PORT}`);
-  console.log(`MongoDB Atlas Database & Selsoft ERP Proxy active on /api/*`);
-});
+
+// Start the standalone HTTP server only when run directly (not when imported by the Netlify function)
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  const server = http.createServer(handleRequest);
+  server.listen(PORT, () => {
+    console.log(`DFR Enterprise Production Server running at http://localhost:${PORT}`);
+    console.log(`MongoDB Atlas Database & Selsoft ERP Proxy active on /api/*`);
+  });
+}

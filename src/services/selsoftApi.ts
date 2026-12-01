@@ -1,5 +1,6 @@
 import { ErpBill, SelsoftApiResponse, ProcessStage } from '../types/dfr';
 import { getMockSelsoftDataset } from './mockData';
+import { authService } from './authService';
 
 export interface SelsoftApiConfig {
   baseUrl: string;
@@ -166,9 +167,7 @@ class SelsoftApiClient {
 
       const response = await fetch(url, {
         method: 'GET',
-        headers: {
-          Accept: 'application/json',
-        },
+        headers: authService.authHeaders({ Accept: 'application/json' }),
         signal: controller.signal,
       }).finally(() => clearTimeout(timeoutId));
 

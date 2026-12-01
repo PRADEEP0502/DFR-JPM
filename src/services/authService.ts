@@ -1,12 +1,10 @@
-import bcrypt from 'bcryptjs';
 import { AuthSession, DfrUser, UserDepartment, UserRole, AccessLevel } from '../types/dfr';
 import { auditService } from './auditService';
 
 const USERS_STORAGE_KEY = 'DFR_ENTERPRISE_USERS_V2';
-const CREDENTIALS_STORAGE_KEY = 'DFR_ENTERPRISE_CREDENTIALS_V2';
 const SESSION_STORAGE_KEY = 'DFR_AUTH_SESSION_TOKEN_V2';
 
-// 10 Specified Default Users
+// Non-sensitive seed profiles used for display until the server directory loads
 export const DEFAULT_USERS: DfrUser[] = [
   {
     id: 'user-001',
@@ -120,77 +118,41 @@ export const DEFAULT_USERS: DfrUser[] = [
   },
 ];
 
+/**
+ * Authentication is performed by the server (/api/auth/*). Passwords and hashes
+ * never exist in the browser; the client only holds a signed, expiring session
+ * token plus a non-sensitive cache of user profiles for display purposes.
+ * All authorization is enforced again on the server.
+ */
 class AuthService {
   private users: DfrUser[] = [];
-  private credentialsMap: Record<string, string> = {}; // userId -> bcrypt hash (isolated from user objects)
   private currentSession: AuthSession | null = null;
   private listeners: Array<() => void> = [];
 
   constructor() {
-    this.loadUsersAndCredentials();
+    this.loadUsers();
     this.restoreSession();
   }
 
-  private loadUsersAndCredentials() {
-    const savedUsers = localStorage.getItem(USERS_STORAGE_KEY);
-    const savedCreds = localStorage.getItem(CREDENTIALS_STORAGE_KEY);
-
-    if (savedUsers && savedCreds) {
-      try {
-        const parsedUsers = JSON.parse(savedUsers);
-        const parsedCreds = JSON.parse(savedCreds);
-
-        if (Array.isArray(parsedUsers) && parsedUsers.length > 0) {
-          this.users = parsedUsers;
-          this.credentialsMap = parsedCreds || {};
-
-          let added = false;
-
-          // Auto-migrate user-002 name to JAYASURIYA
-          const user002 = this.users.find(u => u.id === 'user-002');
-          if (user002 && (user002.full_name !== 'JAYASURIYA' || user002.username === 'suriya')) {
-            user002.full_name = 'JAYASURIYA';
-            user002.username = 'jayasuriya';
-            added = true;
-          }
-
-          // Auto-merge newly added default accounts (such as accounts)
-          const existingUsernames = new Set(this.users.map(u => u.username.toLowerCase()));
-          const defaultHash = bcrypt.hashSync('dfr@123', 10);
-          for (const defU of DEFAULT_USERS) {
-            if (!existingUsernames.has(defU.username.toLowerCase())) {
-              this.users.push(defU);
-              this.credentialsMap[defU.id] = defaultHash;
-              added = true;
-            }
-          }
-          if (added) {
-            this.saveUsersAndCredentials();
-          }
-          return;
-        }
-      } catch (e) {
-        console.error('Failed to parse persistent users:', e);
+  private loadUsers() {
+    try {
+      const saved = localStorage.getItem(USERS_STORAGE_KEY);
+      const parsed = saved ? JSON.parse(saved) : null;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        this.users = parsed;
+        return;
       }
+    } catch (e) {
+      console.error('Failed to parse cached users:', e);
     }
-
-    // Initialize Default Accounts with Bcrypt Hashes (Default initial password: dfr@123)
     this.users = [...DEFAULT_USERS];
-    const defaultHash = bcrypt.hashSync('dfr@123', 10);
-    this.credentialsMap = {};
-    DEFAULT_USERS.forEach(u => {
-      this.credentialsMap[u.id] = defaultHash;
-    });
-
-    this.saveUsersAndCredentials();
   }
 
-  private saveUsersAndCredentials() {
+  private cacheUsers() {
     try {
       localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(this.users));
-      localStorage.setItem(CREDENTIALS_STORAGE_KEY, JSON.stringify(this.credentialsMap));
     } catch (e) {
-      console.warn('Failed to persist users:', e);
+      console.warn('Failed to cache users:', e);
     }
     this.notify();
   }
@@ -220,45 +182,61 @@ class AuthService {
 
   public isAuthenticated(): boolean {
     if (!this.currentSession) return false;
-    const now = new Date().getTime();
-    const expiry = new Date(this.currentSession.expires_at).getTime();
-    return now < expiry;
+    return Date.now() < new Date(this.currentSession.expires_at).getTime();
+  }
+
+  /** Bearer token for API calls ('' when signed out). */
+  public getToken(): string {
+    return this.currentSession?.token || '';
+  }
+
+  /** Headers for authenticated API requests. */
+  public authHeaders(extra: Record<string, string> = {}): Record<string, string> {
+    const token = this.getToken();
+    return token ? { ...extra, Authorization: `Bearer ${token}` } : { ...extra };
+  }
+
+  /** fetch() wrapper that attaches the session token and signs out on 401. */
+  public async apiFetch(input: string, init: RequestInit = {}): Promise<Response> {
+    const res = await fetch(input, {
+      ...init,
+      headers: this.authHeaders((init.headers as Record<string, string>) || {}),
+    });
+    if (res.status === 401 && this.currentSession) {
+      this.clearSession();
+    }
+    return res;
+  }
+
+  private clearSession() {
+    this.currentSession = null;
+    localStorage.removeItem(SESSION_STORAGE_KEY);
+    this.notify();
   }
 
   /**
-   * Restores authenticated session on app initialization, browser refresh, or tab reopening.
+   * Restores a stored session (expiry checked locally) and confirms it with the
+   * server in the background; an invalid token signs the user out.
    */
   public restoreSession(): AuthSession | null {
-    const savedSession = localStorage.getItem(SESSION_STORAGE_KEY);
-    if (!savedSession) {
+    const saved = localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!saved) {
       this.currentSession = null;
       return null;
     }
 
     try {
-      const session: AuthSession = JSON.parse(savedSession);
-      const now = new Date().getTime();
-      const expiry = new Date(session.expires_at).getTime();
-
-      if (now >= expiry) {
-        // Session has expired
+      const session: AuthSession = JSON.parse(saved);
+      if (!session.token || Date.now() >= new Date(session.expires_at).getTime()) {
         localStorage.removeItem(SESSION_STORAGE_KEY);
         this.currentSession = null;
         return null;
       }
-
-      // Check if user is still active in database
-      const user = this.users.find(u => u.id === session.user.id && u.active);
-      if (!user) {
-        localStorage.removeItem(SESSION_STORAGE_KEY);
-        this.currentSession = null;
-        return null;
+      const firstRestore = !this.currentSession;
+      this.currentSession = session;
+      if (firstRestore) {
+        this.verifyWithServer();
       }
-
-      this.currentSession = {
-        ...session,
-        user, // Update with latest user details
-      };
       return this.currentSession;
     } catch (e) {
       localStorage.removeItem(SESSION_STORAGE_KEY);
@@ -267,71 +245,73 @@ class AuthService {
     }
   }
 
-  /**
-   * Authenticates user using bcrypt password comparison.
-   * Persistent session is default and always active across browser restarts.
-   */
+  private async verifyWithServer() {
+    try {
+      const res = await this.apiFetch('/api/auth/session');
+      if (res.ok) {
+        const data = await res.json();
+        if (data.valid && data.user && this.currentSession) {
+          this.currentSession = { ...this.currentSession, user: data.user };
+          localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(this.currentSession));
+          this.notify();
+          this.refreshUsers();
+        }
+      }
+    } catch {
+      // Server unreachable: keep the session; API calls will still be rejected server-side if invalid.
+    }
+  }
+
+  /** Reloads the user directory from the server. */
+  public async refreshUsers(): Promise<void> {
+    try {
+      const res = await this.apiFetch('/api/users');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.success && Array.isArray(data.users) && data.users.length > 0) {
+        this.users = data.users;
+        this.cacheUsers();
+      }
+    } catch {
+      // keep cache
+    }
+  }
+
+  /** Authenticates against the server. */
   public async login(
     identifier: string,
     password: string
   ): Promise<{ success: boolean; error?: string; user?: DfrUser }> {
-    const cleanId = identifier.trim().toLowerCase();
+    const cleanId = identifier.trim();
     const cleanPass = password.trim();
 
     if (!cleanId || !cleanPass) {
       return { success: false, error: 'Please provide both User ID and password.' };
     }
 
-    const user = this.users.find(
-      u =>
-        u.username.toLowerCase() === cleanId ||
-        u.full_name.toLowerCase() === cleanId ||
-        (u.id === 'user-002' && (cleanId === 'suriya' || cleanId === 'jayasuriya'))
-    );
-
-    if (!user) {
-      return { success: false, error: 'User ID not found. Please verify your credentials.' };
+    let data: any;
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: cleanId, password: cleanPass }),
+      });
+      data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        auditService.log('LOGIN', `Failed login attempt for ${cleanId}`, null);
+        return { success: false, error: data.error || 'Login failed. Please try again.' };
+      }
+    } catch {
+      return { success: false, error: 'Unable to reach the server. Please try again.' };
     }
 
-    if (!user.active) {
-      return { success: false, error: 'Account is deactivated. Please contact DFR_ADMIN.' };
-    }
-
-    // Bcrypt Password Verification
-    const storedHash = this.credentialsMap[user.id];
-    let isPasswordValid = false;
-
-    if (storedHash) {
-      isPasswordValid = bcrypt.compareSync(cleanPass, storedHash);
-    }
-
-    // Fallback: If hash not set or initial, accept default password and hash with bcrypt
-    if (!isPasswordValid && cleanPass === 'dfr@123') {
-      const newHash = bcrypt.hashSync('dfr@123', 10);
-      this.credentialsMap[user.id] = newHash;
-      this.saveUsersAndCredentials();
-      isPasswordValid = true;
-    }
-
-    if (!isPasswordValid) {
-      auditService.log('LOGIN', `Failed login attempt for user ${user.username}`, null);
-      return { success: false, error: 'Invalid password. Please check your credentials.' };
-    }
-
-    user.last_login_at = new Date().toISOString();
-    this.saveUsersAndCredentials();
-
-    // Issue persistent 30-day session token
-    const token = `dfr_jwt_${Date.now()}_${Math.random().toString(36).substring(2, 12)}`;
-    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
-
+    const user: DfrUser = data.user;
     const session: AuthSession = {
-      token,
+      token: data.token,
       user,
       created_at: new Date().toISOString(),
-      expires_at: expiresAt,
+      expires_at: data.expiresAt,
     };
-
     this.currentSession = session;
     localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
 
@@ -340,6 +320,7 @@ class AuthService {
       `User ${user.full_name} (${user.role} - ${user.department}) authenticated successfully`,
       user
     );
+    await this.refreshUsers();
     this.notify();
 
     return { success: true, user };
@@ -349,10 +330,9 @@ class AuthService {
     const user = this.getCurrentUser();
     if (user) {
       auditService.log('LOGOUT', `User ${user.full_name} logged out explicitly`, user);
+      fetch('/api/auth/logout', { method: 'POST', headers: this.authHeaders() }).catch(() => {});
     }
-    this.currentSession = null;
-    localStorage.removeItem(SESSION_STORAGE_KEY);
-    this.notify();
+    this.clearSession();
   }
 
   public hasPermission(requiredLevel: AccessLevel): boolean {
@@ -367,90 +347,74 @@ class AuthService {
     }
 
     if (requiredLevel === 'FULL_EDIT') {
-      return isAdmin || user.role === 'MD' || user.access_level === 'FULL_EDIT';
+      return user.role === 'MD' || user.access_level === 'FULL_EDIT';
     }
 
     return true; // DEPARTMENT_ACCESS
   }
 
-  public async createUser(
-    userData: Omit<DfrUser, 'id' | 'created_at'>,
-    initialPassword: string = 'dfr@123'
-  ): Promise<DfrUser> {
-    const nextIdNum =
-      this.users.reduce((max, u) => {
-        const num = parseInt(u.id.replace('user-', ''), 10);
-        return isNaN(num) ? max : Math.max(max, num);
-      }, 0) + 1;
-
-    const newId = `user-${nextIdNum.toString().padStart(3, '0')}`;
-    const hash = bcrypt.hashSync(initialPassword.trim() || 'dfr@123', 10);
-
-    const newUser: DfrUser = {
-      ...userData,
-      id: newId,
-      username: userData.username.trim().toLowerCase(),
-      full_name: userData.full_name.trim().toUpperCase(),
-      created_at: new Date().toISOString(),
-    };
-
-    this.users.push(newUser);
-    this.credentialsMap[newId] = hash;
-    this.saveUsersAndCredentials();
-
-    auditService.log(
-      'USER_CREATE',
-      `Created new user ${newUser.full_name} (${newUser.role} - ${newUser.department})`,
-      this.getCurrentUser()
-    );
-
-    return newUser;
+  private async adminRequest(path: string, method: string, body: unknown): Promise<any> {
+    const res = await this.apiFetch(path, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || `Request failed (${res.status})`);
+    }
+    return data;
   }
 
-  public updateUser(id: string, updates: Partial<DfrUser>) {
-    const user = this.users.find(u => u.id === id);
-    if (!user) return;
+  public async createUser(
+    userData: Omit<DfrUser, 'id' | 'created_at'>,
+    initialPassword: string
+  ): Promise<DfrUser> {
+    const data = await this.adminRequest('/api/users', 'POST', { ...userData, password: initialPassword });
+    await this.refreshUsers();
+    auditService.log(
+      'USER_CREATE',
+      `Created new user ${data.user.full_name} (${data.user.role} - ${data.user.department})`,
+      this.getCurrentUser()
+    );
+    return data.user;
+  }
 
-    const prevRole = user.role;
-    Object.assign(user, updates);
-    this.saveUsersAndCredentials();
-
+  public async updateUser(id: string, updates: Partial<DfrUser>) {
+    const prev = this.users.find(u => u.id === id);
+    const data = await this.adminRequest(`/api/users/${encodeURIComponent(id)}`, 'PATCH', updates);
+    await this.refreshUsers();
     auditService.log(
       'USER_UPDATE',
-      `Updated user profile for ${user.full_name}`,
+      `Updated user profile for ${data.user.full_name}`,
       this.getCurrentUser(),
       {
-        previous_value: `Role: ${prevRole}`,
-        new_value: `Role: ${user.role}`,
+        previous_value: `Role: ${prev?.role}`,
+        new_value: `Role: ${data.user.role}`,
       }
     );
   }
 
-  public resetPassword(id: string, newPass: string) {
+  public async resetPassword(id: string, newPass: string) {
+    await this.adminRequest(`/api/users/${encodeURIComponent(id)}/password`, 'POST', { password: newPass });
     const user = this.users.find(u => u.id === id);
-    if (!user) return;
-
-    const hash = bcrypt.hashSync(newPass.trim(), 10);
-    this.credentialsMap[user.id] = hash;
-    this.saveUsersAndCredentials();
-
     auditService.log(
       'PASSWORD_RESET',
-      `Reset password for user ${user.full_name}`,
+      `Reset password for user ${user?.full_name ?? id}`,
       this.getCurrentUser()
     );
   }
 
-  public toggleUserActive(id: string) {
+  public async toggleUserActive(id: string) {
     const user = this.users.find(u => u.id === id);
     if (!user || user.role === 'ADMIN') return; // Primary admin cannot be deactivated
 
-    user.active = !user.active;
-    this.saveUsersAndCredentials();
-
+    const active = !user.active;
+    await this.adminRequest(`/api/users/${encodeURIComponent(id)}`, 'PATCH', { active });
+    await this.refreshUsers();
     auditService.log(
-      user.active ? 'USER_UPDATE' : 'USER_DISABLE',
-      `Changed user ${user.full_name} status to ${user.active ? 'Active' : 'Inactive'}`,
+      active ? 'USER_UPDATE' : 'USER_DISABLE',
+      `Changed user ${user.full_name} status to ${active ? 'Active' : 'Inactive'}`,
       this.getCurrentUser()
     );
   }

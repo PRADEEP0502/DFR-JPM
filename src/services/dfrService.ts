@@ -1038,7 +1038,7 @@ class DfrService {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('DFR_AUTH_SESSION_TOKEN_V2') || ''}`,
+          ...authService.authHeaders(),
         },
         body: JSON.stringify({
           header_id: headerId,
@@ -1201,7 +1201,7 @@ class DfrService {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('DFR_AUTH_SESSION_TOKEN_V2') || ''}`,
+          ...authService.authHeaders(),
         },
         body: JSON.stringify({
           header_id: headerId,
@@ -1302,7 +1302,7 @@ class DfrService {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('DFR_AUTH_SESSION_TOKEN_V2') || ''}`,
+          ...authService.authHeaders(),
         },
         body: JSON.stringify({
           header_id: headerId,
@@ -1663,7 +1663,7 @@ class DfrService {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('DFR_AUTH_SESSION_TOKEN_V2') || ''}`,
+          ...authService.authHeaders(),
         },
         body: JSON.stringify({
           bills: this.state.erpBills,

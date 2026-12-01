@@ -72,7 +72,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
   const [formRole, setFormRole] = useState<UserRole>('STAFF');
   const [formDepartment, setFormDepartment] = useState<UserDepartment>('PURCHASE');
   const [formAccessLevel, setFormAccessLevel] = useState<AccessLevel>('DEPARTMENT_ACCESS');
-  const [formInitialPassword, setFormInitialPassword] = useState<string>('dfr@123');
+  const [formInitialPassword, setFormInitialPassword] = useState<string>('');
 
   // Audit Logs State
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(auditService.getLogs());
@@ -116,7 +116,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
     setFormRole('STAFF');
     setFormDepartment('PURCHASE');
     setFormAccessLevel('DEPARTMENT_ACCESS');
-    setFormInitialPassword('dfr@123');
+    setFormInitialPassword('');
     setIsUserModalOpen(true);
   };
 
@@ -134,28 +134,33 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
     e.preventDefault();
     if (!formFullName.trim() || !formUsername.trim()) return;
 
-    if (editingUserId) {
-      authService.updateUser(editingUserId, {
-        full_name: formFullName.trim().toUpperCase(),
-        username: formUsername.trim().toLowerCase(),
-        role: formRole,
-        department: formDepartment,
-        access_level: formAccessLevel,
-      });
-      showToast(`User ${formFullName} updated successfully!`);
-    } else {
-      await authService.createUser(
-        {
+    try {
+      if (editingUserId) {
+        await authService.updateUser(editingUserId, {
           full_name: formFullName.trim().toUpperCase(),
           username: formUsername.trim().toLowerCase(),
           role: formRole,
           department: formDepartment,
           access_level: formAccessLevel,
-          active: true,
-        },
-        formInitialPassword || 'dfr@123'
-      );
-      showToast(`New user ${formFullName} created successfully!`);
+        });
+        showToast(`User ${formFullName} updated successfully!`);
+      } else {
+        await authService.createUser(
+          {
+            full_name: formFullName.trim().toUpperCase(),
+            username: formUsername.trim().toLowerCase(),
+            role: formRole,
+            department: formDepartment,
+            access_level: formAccessLevel,
+            active: true,
+          },
+          formInitialPassword
+        );
+        showToast(`New user ${formFullName} created successfully!`);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to save user');
+      return;
     }
 
     setIsUserModalOpen(false);
@@ -172,14 +177,22 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
     e.preventDefault();
     if (!passwordTargetUser || !newPasswordInput.trim()) return;
 
-    await authService.resetPassword(passwordTargetUser.id, newPasswordInput.trim());
-    showToast(`Password for ${passwordTargetUser.full_name} updated successfully!`);
-    setIsPasswordModalOpen(false);
+    try {
+      await authService.resetPassword(passwordTargetUser.id, newPasswordInput.trim());
+      showToast(`Password for ${passwordTargetUser.full_name} updated successfully!`);
+      setIsPasswordModalOpen(false);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to reset password');
+    }
   };
 
-  const handleToggleUserStatus = (user: DfrUser) => {
-    authService.toggleUserActive(user.id);
-    showToast(`Status changed for ${user.full_name}`);
+  const handleToggleUserStatus = async (user: DfrUser) => {
+    try {
+      await authService.toggleUserActive(user.id);
+      showToast(`Status changed for ${user.full_name}`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to change status');
+    }
     onRefresh();
   };
 
@@ -1113,7 +1126,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                     type="password"
                     value={formInitialPassword}
                     onChange={e => setFormInitialPassword(e.target.value)}
-                    placeholder="Default: dfr@123"
+                    placeholder="Min 8 characters"
                     className="w-full bg-slate-50 border border-slate-300 rounded-xl p-2.5 text-xs font-bold text-slate-900 focus:outline-none focus:border-sky-500"
                   />
                 </div>
