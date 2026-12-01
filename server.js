@@ -341,7 +341,7 @@ function sendJson(res, status, obj) {
   res.end(JSON.stringify(obj));
 }
 
-const server = http.createServer(async (req, res) => {
+export async function handleRequest(req, res) {
   const reqUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
 
   // Security headers
@@ -857,9 +857,14 @@ const server = http.createServer(async (req, res) => {
       res.end('Not Found. Please run `npm run build` first.');
     }
   }
-});
+}
 
-server.listen(PORT, () => {
-  console.log(`DFR Enterprise Production Server running at http://localhost:${PORT}`);
-  console.log(`MongoDB Atlas Database & Selsoft ERP Proxy active on /api/*`);
-});
+
+// Start the standalone HTTP server only when run directly (not when imported by the Netlify function)
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  const server = http.createServer(handleRequest);
+  server.listen(PORT, () => {
+    console.log(`DFR Enterprise Production Server running at http://localhost:${PORT}`);
+    console.log(`MongoDB Atlas Database & Selsoft ERP Proxy active on /api/*`);
+  });
+}
