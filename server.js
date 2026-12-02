@@ -292,6 +292,21 @@ const isTallyUser = u => isExec(u) || (u && (u.username || '').toLowerCase() ===
 
 function parseRequestBody(req) {
   return new Promise(resolve => {
+    // Vercel pre-parses JSON bodies onto req.body (and consumes the stream)
+    try {
+      if (req.body !== undefined && req.body !== null) {
+        if (typeof req.body === 'object' && !Buffer.isBuffer(req.body)) return resolve(req.body);
+        if (typeof req.body === 'string' || Buffer.isBuffer(req.body)) {
+          try {
+            return resolve(JSON.parse(req.body.toString() || '{}'));
+          } catch {
+            return resolve({});
+          }
+        }
+      }
+    } catch (e) {
+      // fall through to stream reading
+    }
     let body = '';
     let size = 0;
     let aborted = false;
