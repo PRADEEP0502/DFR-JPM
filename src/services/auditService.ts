@@ -228,15 +228,34 @@ class AuditService {
     this.saveLogs();
   }
 
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /**
+   * Persists logs. Writes are coalesced: a bulk operation (e.g. the first ERP sync
+   * creating thousands of entries) triggers ONE write instead of one per entry, which
+   * previously re-serialised the whole log thousands of times and froze the page.
+   */
   private saveLogs() {
-    try {
-      localStorage.setItem(AUDIT_STORAGE_KEY, JSON.stringify(this.logs.slice(0, 3000))); // Keep last 3000 logs
-      localStorage.setItem(
-        EVENT_SIGNATURES_KEY,
-        JSON.stringify(Array.from(this.eventSignatures).slice(-3000))
-      );
-    } catch (e) {
-      console.warn('Failed to save audit logs to localStorage:', e);
+    if (this.saveTimer) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      this.flushLogs();
+    }, 400);
+  }
+
+  private flushLogs() {
+    // Keep up to 3000 logs, shrinking if the browser storage quota is hit
+    for (const keep of [3000, 1500, 500]) {
+      try {
+        localStorage.setItem(AUDIT_STORAGE_KEY, JSON.stringify(this.logs.slice(0, keep)));
+        localStorage.setItem(
+          EVENT_SIGNATURES_KEY,
+          JSON.stringify(Array.from(this.eventSignatures).slice(-keep))
+        );
+        break;
+      } catch (e) {
+        if (keep === 500) console.warn('Failed to save audit logs to localStorage:', e);
+      }
     }
     this.notify();
   }
