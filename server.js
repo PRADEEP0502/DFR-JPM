@@ -172,13 +172,30 @@ function generatePassword() {
   return crypto.randomBytes(12).toString('base64url');
 }
 
+// Connect (or reconnect) on demand. A failed attempt is never cached, so a
+// serverless instance that hit a transient Atlas error recovers on the next request.
+let connectPromise = null;
+let seeded = false;
+function ensureDb() {
+  if (mongoose.connection.readyState === 1 && seeded) return Promise.resolve();
+  if (!connectPromise) {
+    connectPromise = initializeDatabase().finally(() => {
+      connectPromise = null;
+    });
+  }
+  return connectPromise;
+}
+
 async function initializeDatabase() {
   try {
-    console.log('Connecting to MongoDB Atlas...');
-    await mongoose.connect(MONGODB_URI, {
-      serverSelectionTimeoutMS: 8000,
-    });
-    console.log('✅ Connected to MongoDB Atlas successfully!');
+    if (mongoose.connection.readyState !== 1) {
+      console.log('Connecting to MongoDB Atlas...');
+      await mongoose.connect(MONGODB_URI, {
+        serverSelectionTimeoutMS: 8000,
+        bufferCommands: false,
+      });
+      console.log('✅ Connected to MongoDB Atlas successfully!');
+    }
 
     // Seed default users if collection is empty, each with a unique random password
     const userCount = await User.countDocuments();
@@ -218,12 +235,15 @@ async function initializeDatabase() {
       await CategoryMapping.insertMany(DEFAULT_CATEGORY_MAPPINGS);
       console.log('✅ Default Category mappings seeded successfully!');
     }
+    seeded = true;
   } catch (err) {
     console.error('⚠️ MongoDB Atlas connection error:', err.message);
+    throw err;
   }
 }
 
-initializeDatabase();
+// Warm up at startup; failures are retried by ensureDb() on the next API request
+ensureDb().catch(() => {});
 
 // ---- Signed stateless session tokens (HMAC-SHA256) ----
 function signToken(userId) {
@@ -383,6 +403,15 @@ export async function handleRequest(req, res) {
   const isApi = reqUrl.pathname.startsWith('/api/');
   const isPublicApi = reqUrl.pathname === '/api/auth/login';
   let authUser = null;
+
+  if (isApi) {
+    try {
+      await ensureDb();
+    } catch (err) {
+      sendJson(res, 503, { success: false, error: 'Database unavailable. Please try again shortly.' });
+      return;
+    }
+  }
 
   if (isApi && !isPublicApi) {
     try {
