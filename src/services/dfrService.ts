@@ -116,7 +116,19 @@ class DfrService {
   }
 
   private saveStateToStorage(state: AppStorage = this.state) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    // Keep the error list bounded and never persist raw ERP payloads
+    if (state.syncErrors && state.syncErrors.length > 20) {
+      state.syncErrors = state.syncErrors.slice(-20);
+    }
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify(state, (key, value) => (key === 'raw_payload' ? undefined : value))
+      );
+    } catch (e) {
+      // Storage full/unavailable: keep running from memory instead of breaking the app
+      console.warn('Could not persist DFR state to localStorage:', e);
+    }
     this.notifyListeners();
   }
 

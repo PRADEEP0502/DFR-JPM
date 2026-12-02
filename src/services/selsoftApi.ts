@@ -227,7 +227,6 @@ class SelsoftApiClient {
           bill_status: raw.BillStatus || 'Active',
           tally_exported_date: normalizedTallyDate || undefined,
           last_modified_datetime: raw.LastModifiedDateTime || raw.BRDate || new Date().toISOString(),
-          raw_payload: raw,
         };
       });
 

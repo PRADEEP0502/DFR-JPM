@@ -157,6 +157,29 @@ class AuthService {
     this.notify();
   }
 
+  /** Persists the session; falls back to sessionStorage, then memory only, if storage is full. */
+  private persistSession(session: AuthSession) {
+    const value = JSON.stringify(session);
+    try {
+      localStorage.setItem(SESSION_STORAGE_KEY, value);
+      return;
+    } catch {
+      // Free space used by the large, rebuildable users cache and retry once
+      try {
+        localStorage.removeItem(USERS_STORAGE_KEY);
+        localStorage.setItem(SESSION_STORAGE_KEY, value);
+        return;
+      } catch {
+        // fall through
+      }
+    }
+    try {
+      sessionStorage.setItem(SESSION_STORAGE_KEY, value);
+    } catch {
+      // memory-only session: user stays logged in until the page is closed
+    }
+  }
+
   public subscribe(listener: () => void) {
     this.listeners.push(listener);
     return () => {
@@ -211,6 +234,7 @@ class AuthService {
   private clearSession() {
     this.currentSession = null;
     localStorage.removeItem(SESSION_STORAGE_KEY);
+    sessionStorage.removeItem(SESSION_STORAGE_KEY);
     this.notify();
   }
 
@@ -219,7 +243,7 @@ class AuthService {
    * server in the background; an invalid token signs the user out.
    */
   public restoreSession(): AuthSession | null {
-    const saved = localStorage.getItem(SESSION_STORAGE_KEY);
+    const saved = localStorage.getItem(SESSION_STORAGE_KEY) || sessionStorage.getItem(SESSION_STORAGE_KEY);
     if (!saved) {
       this.currentSession = null;
       return null;
@@ -252,7 +276,7 @@ class AuthService {
         const data = await res.json();
         if (data.valid && data.user && this.currentSession) {
           this.currentSession = { ...this.currentSession, user: data.user };
-          localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(this.currentSession));
+          this.persistSession(this.currentSession);
           this.notify();
           this.refreshUsers();
         }
@@ -313,7 +337,7 @@ class AuthService {
       expires_at: data.expiresAt,
     };
     this.currentSession = session;
-    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+    this.persistSession(session);
 
     auditService.log(
       'LOGIN',
