@@ -875,7 +875,7 @@ export async function handleRequest(req, res) {
 }
 
 
-// Start the standalone HTTP server only when run directly (not when imported by the Netlify function)
+// Start the standalone HTTP server only when run directly (not when imported by the Vercel function)
 if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
   const server = http.createServer(handleRequest);
   server.listen(PORT, () => {
