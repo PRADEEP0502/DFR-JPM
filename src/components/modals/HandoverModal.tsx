@@ -38,8 +38,8 @@ export const HandoverModal: React.FC<HandoverModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150">
-      <div className="bg-white border border-slate-200 rounded-2xl sm:rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden max-h-[92vh] flex flex-col animate-in zoom-in-95 duration-200 text-slate-900">
+    <div className="modal-overlay z-50">
+      <div className="bg-white border border-slate-200 rounded-2xl sm:rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden max-h-[92vh] flex flex-col animate-in zoom-in-95 duration-200 text-slate-900">
         {/* Header */}
         <div className="p-4 sm:p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50 shrink-0">
           <div className="min-w-0 flex-1 mr-2">
@@ -165,7 +165,7 @@ export const HandoverModal: React.FC<HandoverModalProps> = ({
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white text-sm font-bold shadow-md shadow-sky-500/20 transition flex items-center gap-2"
+              className="px-5 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-sm font-bold shadow-md shadow-sky-500/20 transition flex items-center gap-2"
             >
               <CheckCircle2 className="w-4 h-4" />
               Confirm Handover

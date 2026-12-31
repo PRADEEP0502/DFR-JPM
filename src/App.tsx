@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Sidebar, ViewTab } from './components/layout/Sidebar';
+import React, { useState, useEffect, useRef } from 'react';
+import { Sidebar, BottomNav, NAV_ITEMS, ViewTab } from './components/layout/Sidebar';
 import { TopBar } from './components/layout/TopBar';
 import { DashboardView } from './components/dashboard/DashboardView';
 import { BillRegisterView } from './components/register/BillRegisterView';
@@ -18,7 +18,10 @@ import { HandoverModal } from './components/modals/HandoverModal';
 import { dfrService } from './services/dfrService';
 import { authService, isTallyTrackerAuthorized, isAdminSettingsAuthorized } from './services/authService';
 import { BillRegisterItem, DfrUser, ProcessStage, isDeletedBill } from './types/dfr';
-import { ShieldAlert } from 'lucide-react';
+import { RefreshCw, ShieldAlert } from 'lucide-react';
+
+/** Pages that show bills: before the first sync they would show misleading zeros. */
+const BILL_TABS: ViewTab[] = ['dashboard', 'register', 'critical', 'by_holder', 'tally', 'filing', 'reports'];
 
 export const App: React.FC = () => {
   const [currentTab, setCurrentTab] = useState<ViewTab>('dashboard');
@@ -32,12 +35,46 @@ export const App: React.FC = () => {
   const [selectedBill, setSelectedBill] = useState<BillRegisterItem | null>(null);
   const [handoverBill, setHandoverBill] = useState<BillRegisterItem | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(() => {
-    if (typeof window !== 'undefined') {
-      return window.innerWidth >= 1024;
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
+  const toastTimer = useRef<number>();
+
+  // Browser / phone back button: closes an open bill first, then returns to the previous page
+  useEffect(() => {
+    const onPop = (e: PopStateEvent) => {
+      setSelectedBill(null);
+      setHandoverBill(null);
+      setMoreOpen(false);
+      setCurrentTab((e.state?.tab as ViewTab) || 'dashboard');
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  useEffect(() => {
+    mainRef.current?.scrollTo(0, 0);
+  }, [currentTab]);
+
+  const openTab = (tab: ViewTab) => {
+    setMoreOpen(false);
+    if (tab === currentTab) {
+      mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
     }
-    return true;
-  });
+    window.history.pushState({ tab }, '');
+    setCurrentTab(tab);
+  };
+
+  const openBill = (bill: BillRegisterItem) => {
+    window.history.pushState({ tab: currentTab, bill: bill.header_id }, '');
+    setSelectedBill(bill);
+  };
+
+  const closeBill = () => {
+    if (window.history.state?.bill) window.history.back();
+    else setSelectedBill(null);
+  };
 
   const [registerFilters, setRegisterFilters] = useState<{
     holder: string;
@@ -63,11 +100,17 @@ export const App: React.FC = () => {
       label: filters.label !== undefined ? filters.label : 'ALL',
       nonce: prev.nonce + 1,
     }));
-    setCurrentTab('register');
+    openTab('register');
   };
 
   // Subscribe to service changes and trigger initial live sync
   const [, setTick] = useState(0);
+
+  // Sync as soon as someone is signed in (including right after login)
+  const currentUserId = currentUser?.id;
+  useEffect(() => {
+    if (currentUserId) dfrService.syncErpBillsNow(true).catch(() => {});
+  }, [currentUserId]);
 
   useEffect(() => {
     // Check and restore persistent authenticated session
@@ -76,8 +119,7 @@ export const App: React.FC = () => {
       setCurrentUser(session.user);
     }
 
-    // Initial live sync from Selsoft ERP API
-    dfrService.syncErpBillsNow(true);
+    dfrService.onError(showToast);
 
     const handleWindowFocus = () => {
       dfrService.syncErpBillsNow(true).catch(() => {});
@@ -115,6 +157,7 @@ export const App: React.FC = () => {
   const labels = dfrService.getLabels();
   const alerts = dfrService.getAlerts();
   const syncState = dfrService.getSyncState();
+  const waitingForBills = !syncState.last_synced_at && BILL_TABS.includes(currentTab);
 
   const criticalCount = bills.filter(
     b =>
@@ -130,41 +173,53 @@ export const App: React.FC = () => {
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3500);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToastMessage(null), 3500);
   };
 
   const handleSyncNow = async () => {
-    showToast('Fetching latest live data from Selsoft ERP...');
     try {
       const state = await dfrService.syncErpBillsNow(true);
       if (state.last_error) {
         showToast(`Sync warning: ${state.last_error}`);
       } else {
-        showToast(`Live ERP Sync successful! ${state.total_count} bills updated.`);
+        showToast(`Up to date: ${state.total_count} bills`);
       }
     } catch (err: any) {
       showToast(`Sync failed: ${err.message || 'ERP connection error'}`);
     }
   };
 
-  const handleConfirmHandover = (toHolderId: string, toStage: ProcessStage, note: string) => {
+  const handleConfirmHandover = async (toHolderId: string, toStage: ProcessStage, note: string) => {
     if (!handoverBill || !currentUser) return;
-    dfrService.confirmHandover(handoverBill.header_id, toHolderId, toStage, currentUser.id, note);
-    showToast(`Custody of ${handoverBill.br_no} handed over successfully!`);
+    const { header_id, br_no } = handoverBill;
     setHandoverBill(null);
+    if (await dfrService.confirmHandover(header_id, toHolderId, toStage, note)) {
+      showToast(`${br_no} handed over`);
+    }
     setSelectedBill(null);
   };
 
   const handleAcknowledgeAlert = (alertId: number) => {
     if (!currentUser) return;
-    dfrService.acknowledgeAlert(alertId, currentUser.id);
-    showToast('A-10 Critical alert acknowledged & logged.');
+    dfrService.acknowledgeAlert(alertId);
   };
 
   const handleLogout = () => {
+    setMoreOpen(false);
+    setSelectedBill(null);
+    setHandoverBill(null);
+    setCurrentTab('dashboard');
+    window.history.replaceState({ tab: 'dashboard' }, '');
     authService.logout();
     setCurrentUser(null);
-    showToast('You have been signed out.');
+  };
+
+  const navProps = {
+    currentTab,
+    onSelectTab: openTab,
+    criticalCount,
+    onLogout: handleLogout,
   };
 
   // If user is not authenticated, render Login View
@@ -173,83 +228,60 @@ export const App: React.FC = () => {
       <LoginView
         onLoginSuccess={user => {
           setCurrentUser(user);
-          showToast(`Welcome back, ${user.full_name}!`);
+          window.history.replaceState({ tab: 'dashboard' }, '');
         }}
       />
     );
   }
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-slate-50 text-slate-900 font-sans selection:bg-sky-500 selection:text-white">
-      {/* Sidebar Navigation */}
-      <Sidebar
-        currentTab={currentTab}
-        onSelectTab={tab => {
-          if (tab === 'tally' && !isTallyTrackerAuthorized(currentUser)) {
-            showToast('Access Denied: Tally Tracker is restricted to authorized accounts only.');
-            setCurrentTab('dashboard');
-            return;
-          }
-          if (tab === 'settings' && !isAdminSettingsAuthorized(currentUser)) {
-            showToast('Access Denied: Admin Settings & Audit Logs are restricted to MD, JMD, MD_MAM, and DFR_ADMIN only.');
-            setCurrentTab('dashboard');
-            return;
-          }
-          setCurrentTab(tab);
-          if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-            setIsSidebarOpen(false);
-          }
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-        criticalCount={criticalCount}
-        currentUser={currentUser}
-        onLogout={handleLogout}
-        isOpen={isSidebarOpen}
-        onToggle={() => setIsSidebarOpen(prev => !prev)}
-        onClose={() => setIsSidebarOpen(false)}
-      />
+    <div className="flex h-[100dvh] w-full overflow-hidden bg-slate-50 font-sans text-slate-900 print:h-auto print:overflow-visible">
+      <Sidebar {...navProps} currentUser={currentUser} isOpen={isSidebarOpen} />
 
-      {/* Main Right Content Panel */}
-      <div className="flex-1 flex flex-col h-screen overflow-hidden min-w-0">
-        {/* Top Header */}
+      <div className="flex min-w-0 flex-1 flex-col">
         <TopBar
-          currentUser={currentUser}
-          users={users}
-          onSwitchUser={u => {
-            setCurrentUser(u);
-            if (currentTab === 'tally' && !isTallyTrackerAuthorized(u)) {
-              setCurrentTab('dashboard');
-              showToast(`Switched to ${u.full_name}. Tally Tracker restricted.`);
-            }
-            if (currentTab === 'settings' && !isAdminSettingsAuthorized(u)) {
-              setCurrentTab('dashboard');
-              showToast(`Switched to ${u.full_name}. Admin Settings restricted.`);
-            }
-          }}
+          title={NAV_ITEMS.find(i => i.id === currentTab)?.label || 'DFR'}
           syncState={syncState}
           onSyncNow={handleSyncNow}
           searchQuery={searchQuery}
-          onLogout={handleLogout}
           onSearchChange={q => {
             setSearchQuery(q);
-            if (q.trim() && currentTab !== 'register') {
-              setCurrentTab('register');
-            }
+            if (q.trim() && currentTab !== 'register') openTab('register');
           }}
-          isSidebarOpen={isSidebarOpen}
           onToggleSidebar={() => setIsSidebarOpen(prev => !prev)}
         />
 
         {/* View Switcher Container */}
-        <main className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-5 md:p-6 lg:p-8 min-w-0">
+        <main ref={mainRef} className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain p-3 sm:p-5 lg:p-6 print:overflow-visible">
+          {waitingForBills && (
+            <div role="status" className="flex flex-col items-center gap-3 px-4 py-24 text-center text-sm text-slate-600">
+              {syncState.last_error ? (
+                <>
+                  <p>Could not load bills from the ERP.</p>
+                  <button
+                    onClick={handleSyncNow}
+                    className="min-h-[44px] rounded-xl bg-slate-900 px-5 font-semibold text-white hover:bg-slate-800"
+                  >
+                    Try again
+                  </button>
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="h-6 w-6 animate-spin text-slate-400" />
+                  <p>Loading bills from the ERP…</p>
+                </>
+              )}
+            </div>
+          )}
+          <div className={`mx-auto max-w-[1600px] ${waitingForBills ? 'hidden' : ''}`}>
           {currentTab === 'dashboard' && (
             <DashboardView
               bills={bills}
               users={users}
               alerts={alerts}
               currentUser={currentUser}
-              onSelectTab={setCurrentTab}
-              onSelectBill={setSelectedBill}
+              onSelectTab={openTab}
+              onSelectBill={openBill}
               onAcknowledgeAlert={handleAcknowledgeAlert}
               onSelectHolder={holderId => navigateToRegister({ holder: holderId })}
               onSelectStage={stage => navigateToRegister({ stage: stage })}
@@ -263,7 +295,7 @@ export const App: React.FC = () => {
               users={users}
               labels={labels}
               searchQuery={searchQuery}
-              onSelectBill={setSelectedBill}
+              onSelectBill={openBill}
               initialLabelFilter={registerFilters.label}
               initialHolderFilter={registerFilters.holder}
               initialStageFilter={registerFilters.stage}
@@ -277,7 +309,7 @@ export const App: React.FC = () => {
               bills={bills}
               alerts={alerts}
               currentUser={currentUser}
-              onSelectBill={setSelectedBill}
+              onSelectBill={openBill}
               onAcknowledgeAlert={handleAcknowledgeAlert}
             />
           )}
@@ -286,8 +318,8 @@ export const App: React.FC = () => {
             <ByHolderView
               bills={bills}
               users={users}
-              onSelectTab={setCurrentTab}
-              onSelectBill={setSelectedBill}
+              onSelectTab={openTab}
+              onSelectBill={openBill}
               onSelectHolder={holderId => navigateToRegister({ holder: holderId })}
             />
           )}
@@ -297,7 +329,7 @@ export const App: React.FC = () => {
               <TallyTrackerView
                 bills={bills}
                 currentUser={currentUser}
-                onSelectBill={setSelectedBill}
+                onSelectBill={openBill}
                 onRefresh={() => setTick(t => t + 1)}
               />
             ) : (
@@ -312,7 +344,7 @@ export const App: React.FC = () => {
                   </p>
                 </div>
                 <button
-                  onClick={() => setCurrentTab('dashboard')}
+                  onClick={() => openTab('dashboard')}
                   className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition cursor-pointer"
                 >
                   Return to Dashboard
@@ -325,7 +357,7 @@ export const App: React.FC = () => {
             <FilingView
               bills={bills}
               currentUser={currentUser}
-              onSelectBill={setSelectedBill}
+              onSelectBill={openBill}
               onRefresh={() => setTick(t => t + 1)}
             />
           )}
@@ -357,7 +389,7 @@ export const App: React.FC = () => {
                 currentUser={currentUser}
                 onRefresh={() => setTick(t => t + 1)}
                 bills={bills}
-                onSelectBill={setSelectedBill}
+                onSelectBill={openBill}
               />
             ) : (
               <div className="bg-white rounded-3xl border border-rose-200 p-8 text-center space-y-4 shadow-sm max-w-lg mx-auto my-12 animate-in fade-in zoom-in-95 duration-200">
@@ -371,7 +403,7 @@ export const App: React.FC = () => {
                   </p>
                 </div>
                 <button
-                  onClick={() => setCurrentTab('dashboard')}
+                  onClick={() => openTab('dashboard')}
                   className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition cursor-pointer"
                 >
                   Return to Dashboard
@@ -379,7 +411,9 @@ export const App: React.FC = () => {
               </div>
             )
           )}
+          </div>
         </main>
+        <BottomNav {...navProps} currentUser={currentUser} moreOpen={moreOpen} onMoreChange={setMoreOpen} />
       </div>
 
       {/* Bill Detail Drawer */}
@@ -389,7 +423,7 @@ export const App: React.FC = () => {
           users={users}
           labels={labels}
           currentUser={currentUser}
-          onClose={() => setSelectedBill(null)}
+          onClose={closeBill}
           onOpenHandover={() => {
             setHandoverBill(selectedBill);
           }}
@@ -408,10 +442,11 @@ export const App: React.FC = () => {
         />
       )}
 
-      {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 border border-sky-500 text-white px-4 py-3 rounded-xl shadow-2xl text-xs font-bold animate-in slide-in-from-bottom duration-200 flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-sky-400 animate-ping" />
+        <div
+          role="status"
+          className="fixed inset-x-4 bottom-[calc(72px+env(safe-area-inset-bottom))] z-[60] mx-auto w-fit max-w-sm rounded-xl bg-slate-900 px-4 py-3 text-sm font-medium text-white shadow-lg lg:inset-x-auto lg:bottom-6 lg:right-6"
+        >
           {toastMessage}
         </div>
       )}

@@ -165,9 +165,9 @@ class SelsoftApiClient {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 25000);
 
-      const response = await fetch(url, {
+      const response = await authService.apiFetch(url, {
         method: 'GET',
-        headers: authService.authHeaders({ Accept: 'application/json' }),
+        headers: { Accept: 'application/json' },
         signal: controller.signal,
       }).finally(() => clearTimeout(timeoutId));
 
@@ -223,7 +223,7 @@ class SelsoftApiClient {
           next_approver: raw.NextApprover || '',
           rejected_by: raw.RejectedBy || '',
           rejection_reason: raw.RejectionReason || '',
-          tally_status: rawTallyStatus || (normalizedTallyDate ? 'Exported' : 'Waiting to Export'),
+          tally_status: isExported ? 'EXPORTED' : rawTallyStatus || (normalizedTallyDate ? 'Exported' : 'Waiting to Export'),
           bill_status: raw.BillStatus || 'Active',
           tally_exported_date: normalizedTallyDate || undefined,
           last_modified_datetime: raw.LastModifiedDateTime || raw.BRDate || new Date().toISOString(),
@@ -236,7 +236,10 @@ class SelsoftApiClient {
         PageSize: json.PageSize || pageSize,
         TotalCount: json.TotalCount || mappedData.length,
         TotalPages: json.TotalPages || Math.ceil((json.TotalCount || mappedData.length) / pageSize),
-        SyncTimestampUtc: json.SyncTimestampUtc || new Date().toISOString(),
+        // The ERP sends UTC without a zone marker, which browsers would read as local time
+        SyncTimestampUtc: json.SyncTimestampUtc
+          ? String(json.SyncTimestampUtc).replace(/^([^+Z]*T[^+Z-]*)$/, '$1Z')
+          : new Date().toISOString(),
         Data: mappedData,
       };
     } catch (err: any) {

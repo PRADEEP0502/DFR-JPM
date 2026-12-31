@@ -16,10 +16,8 @@ A modern, enterprise-grade Bill Flow Register & Executive Dashboard Web Applicat
 - **Scheduled Near-Real-Time Synchronization**: 15-minute background sync simulation + on-demand **"Sync Now"** trigger.
 - **Human Checkpoints & Audit History (`dfr.holder_history`)**: Mandatory explicit handover confirmations, Tally entry, Payment completion, and A-10 alert acknowledgments writing immutable history logs.
 - **Active vs. Closed Bill Isolation**: Dashboard KPIs strictly exclude `PAID` / `CLOSED` bills while preserving audit history in full registers and CSV reports.
-- **Interactive 3D Formatted Visuals**:
-  - 3D Formatted Isometric Bar Charts (`BarChart3D.tsx`) for Holder and Owner workload distribution.
-  - 3D Extruded Donut/Pie Chart (`PieChart3D.tsx`) for Ageing Band distribution.
-  - Steady elevated card containers (`noTilt`) to ensure zero dashboard shaking during mouse movement.
+- **Phone-first layout**: bottom navigation, bill cards and bottom sheets on phones; tables on wide screens. Can be installed from the browser with "Add to Home screen".
+- **Shared data**: handovers, labels, category mappings, payments, filing and user activity are stored in MongoDB, so every device shows the same data.
 - **Official JPM Branding**: Integrated Junior Processing Mill emblem logo across navigation headers and executive banners.
 - **Clean Enterprise Light Theme**: Tailored HSL colors, crisp typography, and glassmorphism headers.
 
@@ -28,8 +26,7 @@ A modern, enterprise-grade Bill Flow Register & Executive Dashboard Web Applicat
 ## 🚀 Tech Stack
 
 - **Frontend**: React 18, TypeScript, Vite, Tailwind CSS, Lucide Icons, Canvas-Confetti
-- **Charts**: Custom Isometric SVG 3D Renderers (`PieChart3D.tsx`, `BarChart3D.tsx`)
-- **Backend & Database**: PostgreSQL DDL (`erp` & `dfr` schemas), Supabase Edge Functions / pg_cron ready
+- **Backend & Database**: Node.js (`server.js`), MongoDB (Mongoose). `supabase/schema.sql` is an earlier design and is not used by the app.
 - **Architecture**: Strict No-n8n pipeline (all logic encapsulated inside app backend & database triggers)
 
 ---
@@ -44,7 +41,12 @@ cd DFR-JPM
 # Install dependencies
 npm install
 
-# Start local development server
+# Copy .env.example to .env and set MONGODB_URI and SESSION_SECRET
+
+# Terminal 1: API server (port 3000)
+npm start
+
+# Terminal 2: development server
 npm run dev
 ```
 

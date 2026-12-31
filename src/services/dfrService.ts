@@ -11,13 +11,14 @@ import {
   ProcessStage,
   STAGE_DISPLAY_NAMES,
   AgeBand,
+  DfrStatus,
   FilingStatus,
   isDeletedBill,
   AuditLogEntry,
 } from '../types/dfr';
 import { INITIAL_LABELS, INITIAL_CATEGORY_MAPPINGS } from './mockData';
-import { authService, isTallyTrackerAuthorized, isFilingAuthorized } from './authService';
-import { auditService } from './auditService';
+import { authService, isTallyTrackerAuthorized } from './authService';
+import { auditService, AuditLogMeta } from './auditService';
 import { selsoftApiClient, mapErpToDfrStage } from './selsoftApi';
 
 const STORAGE_KEY = 'DFR_APP_STATE_ENTERPRISE_V6';
@@ -33,12 +34,45 @@ interface AppStorage {
   billLabelsMap: Record<number, string[]>; // header_id -> label_id[]
   syncState: SyncState;
   syncErrors: Array<{ id: number; error: string; timestamp: string }>;
+  /** Manual handovers from the server, by header_id */
+  overrides?: Record<number, { holder_id: string; stage: ProcessStage; erp_stage: ProcessStage; updated_at: string }>;
+  paidIds?: number[];
+  /** Set once data that older versions kept only in this browser has been sent to the server */
+  migrated?: boolean;
+}
+
+interface ServerBillState {
+  header_id: number;
+  holder_id: string | null;
+  stage: ProcessStage | null;
+  erp_stage: ProcessStage | null;
+  label_ids: string[];
+  paid: boolean;
+  alert_ack_by: string | null;
+  alert_ack_at: string | null;
+  updated_at: string;
+}
+
+interface ServerTally {
+  header_id: number;
+  tally_exported_date?: string;
+  filing_status?: FilingStatus;
+  filing_date?: string | null;
+  filed_by?: string | null;
+  filed_by_name?: string | null;
 }
 
 class DfrService {
   private state: AppStorage;
   private listeners: Array<() => void> = [];
   private syncTimerId: any = null;
+  private syncInFlight: Promise<SyncState> | null = null;
+  private tally = new Map<number, ServerTally>();
+  private acks = new Map<number, ServerBillState>();
+  /** Signature of each bill as last sent to the server, so a sync only sends changes */
+  private sentToTally = new Map<number, string>();
+  private archiveLoadedAt = 0;
+  private errorHandler: (msg: string) => void = msg => console.warn(msg);
 
   constructor() {
     const saved = localStorage.getItem(STORAGE_KEY);
@@ -79,11 +113,156 @@ class DfrService {
     });
 
     this.startAutoSyncSchedule();
+  }
 
-    // Trigger immediate live sync on service startup
-    this.syncErpBillsNow(true).catch(err => {
-      console.warn('Initial live sync error:', err);
+  public onError(handler: (msg: string) => void) {
+    this.errorHandler = handler;
+  }
+
+  // ============================================================================
+  // SHARED STATE (server / MongoDB)
+  // ============================================================================
+
+  private async request(path: string, method = 'GET', body?: unknown): Promise<any> {
+    const res = await authService.apiFetch(path, {
+      method,
+      ...(body !== undefined
+        ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+        : {}),
     });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.error || `Server error (${res.status})`);
+    return data;
+  }
+
+  /**
+   * Saves a change on the server. The change is already visible on screen; if the
+   * server rejects it, the real server state is loaded again and the user is told.
+   */
+  private async commit(path: string, method: string, body?: unknown): Promise<boolean> {
+    try {
+      await this.request(path, method, body);
+      return true;
+    } catch (e: any) {
+      this.errorHandler(`Not saved: ${e.message || 'server not reachable'}`);
+      return false;
+    } finally {
+      await this.loadShared();
+    }
+  }
+
+  /** Loads what all users changed in DFR and applies it on top of the ERP data. */
+  public async loadShared(): Promise<void> {
+    if (!authService.isAuthenticated()) return;
+    try {
+      const data = await this.request('/api/state');
+      if (!Array.isArray(data.billStates) || !Array.isArray(data.tally)) return;
+      if (!this.state.migrated) {
+        const moved = await this.migrateLocalData(data);
+        this.state.migrated = true;
+        if (moved) return this.loadShared();
+      }
+
+      const states: ServerBillState[] = data.billStates;
+      this.state.labels = data.labels;
+      this.state.categoryMappings = data.mappings;
+      this.state.billLabelsMap = {};
+      this.state.overrides = {};
+      this.state.paidIds = [];
+      this.acks.clear();
+      for (const s of states) {
+        if (s.label_ids?.length) this.state.billLabelsMap[s.header_id] = s.label_ids;
+        if (s.holder_id && s.stage && s.erp_stage) {
+          this.state.overrides[s.header_id] = {
+            holder_id: s.holder_id,
+            stage: s.stage,
+            erp_stage: s.erp_stage,
+            updated_at: s.updated_at,
+          };
+        }
+        if (s.paid) this.state.paidIds.push(s.header_id);
+        if (s.alert_ack_at) this.acks.set(s.header_id, s);
+      }
+      this.tally = new Map((data.tally as ServerTally[]).map(t => [t.header_id, t]));
+      await this.loadArchive();
+      this.applyShared();
+      this.saveStateToStorage();
+    } catch (e) {
+      console.warn('Shared data not loaded, showing last known data:', e);
+    }
+  }
+
+  /** Exported bills that the ERP no longer returns (Accounts / executives only) */
+  private async loadArchive() {
+    if (!isTallyTrackerAuthorized(authService.getCurrentUser())) return;
+    if (Date.now() - this.archiveLoadedAt < 10 * 60 * 1000) return;
+    const { bills } = await this.request('/api/tally/bills');
+    this.archiveLoadedAt = Date.now();
+    const known = new Set(this.state.erpBills.map(b => b.header_id));
+    for (const b of bills as ErpBill[]) {
+      if (!known.has(b.header_id)) this.state.erpBills.push(b);
+    }
+  }
+
+  private applyShared() {
+    for (const erp of this.state.erpBills) {
+      const t = this.tally.get(erp.header_id);
+      if (t) {
+        erp.tally_status = 'EXPORTED';
+        erp.tally_exported_date = t.tally_exported_date || erp.tally_exported_date;
+      }
+      const filed = t?.filing_status === 'FILED';
+      erp.filing_status = filed ? 'FILED' : undefined;
+      erp.filing_date = filed ? t!.filing_date : null;
+      erp.filed_by = filed ? t!.filed_by : null;
+      erp.filed_by_name = filed ? t!.filed_by_name : null;
+    }
+    for (const a of this.state.alerts) {
+      const ack = this.acks.get(a.header_id);
+      a.acknowledged_by = ack?.alert_ack_by || undefined;
+      a.acknowledged_at = ack?.alert_ack_at || undefined;
+    }
+  }
+
+  /** One time per browser: sends labels, payments and filing undos that older versions never sent. */
+  private async migrateLocalData(server: { billStates: ServerBillState[]; labels: DfrLabel[]; tally: ServerTally[] }) {
+    let moved = false;
+    const send = async (path: string, body: unknown) => {
+      try {
+        await this.request(path, 'POST', body);
+        moved = true;
+      } catch (e) {
+        console.warn('Old local data not moved:', path, e);
+      }
+    };
+    const byId = new Map(server.billStates.map(s => [s.header_id, s]));
+    const serverLabels = new Set(server.labels.map(l => l.id));
+    for (const l of this.state.labels) if (!serverLabels.has(l.id)) await send('/api/labels', l);
+    for (const [id, labelIds] of Object.entries(this.state.billLabelsMap)) {
+      for (const labelId of labelIds) {
+        if (!byId.get(Number(id))?.label_ids.includes(labelId)) {
+          await send(`/api/bills/${id}/labels`, { label_id: labelId, attached: true });
+        }
+      }
+    }
+    if (isTallyTrackerAuthorized(authService.getCurrentUser())) {
+      for (const h of this.state.holderHistory) {
+        if (h.action === 'PAYMENT_COMPLETE' && !byId.get(h.header_id)?.paid) {
+          await send(`/api/bills/${h.header_id}/payment`, {});
+        }
+      }
+      const undone = new Map<number, string>();
+      for (const h of this.state.holderHistory) {
+        if (h.action === 'FILING_REVOKED') undone.set(h.header_id, h.changed_at);
+      }
+      for (const t of server.tally) {
+        const at = undone.get(t.header_id);
+        if (at && t.filing_status === 'FILED' && (t.filing_date || '') < at) {
+          await send('/api/filing/revoke-filing', { header_id: t.header_id });
+        }
+      }
+    }
+    return moved;
   }
 
   private initFreshState(): AppStorage {
@@ -264,6 +443,7 @@ class DfrService {
     const now = new Date();
 
     const dfrMap = new Map(this.state.dfrBills.map(d => [d.header_id, d]));
+    const paidIds = new Set(this.state.paidIds || []);
 
     const items: BillRegisterItem[] = [];
 
@@ -281,7 +461,13 @@ class DfrService {
       const stageHolder = this.resolveHolderForBill(erp.category, stage);
 
       const dfrEntry = dfrMap.get(erp.header_id);
-      const effectiveStage = dfrEntry?.current_stage || stage;
+      // A manual handover counts until the ERP moves the bill to another stage
+      const saved = this.state.overrides?.[erp.header_id];
+      const override = saved && saved.erp_stage === stage ? saved : undefined;
+      const overrideHolder = override && this.state.users.find(u => u.id === override.holder_id);
+      const effectiveStage: ProcessStage =
+        erp.filing_status === 'FILED' ? 'FILING' : override?.stage || stage;
+      const isPaid = isClosed || paidIds.has(erp.header_id);
 
       // Business Rule: If a bill has moved to IAD, AO, JMD, ACCOUNTS, or TALLY, the custodian is strictly that department (NEVER Bill Inward RP staff)
       const isPostInwardStage =
@@ -293,7 +479,9 @@ class DfrService {
         erp.tally_status === 'EXPORTED' ||
         erp.tally_status === 'POSTED';
 
-      const effectiveHolder = isPostInwardStage
+      const effectiveHolder = overrideHolder
+        ? overrideHolder
+        : isPostInwardStage
         ? this.resolveHolderForBill(erp.category, effectiveStage)
         : dfrEntry?.current_holder_id
         ? this.state.users.find(u => u.id === dfrEntry.current_holder_id) || stageHolder
@@ -303,7 +491,7 @@ class DfrService {
         header_id: erp.header_id,
         current_holder_id: effectiveHolder.id,
         current_stage: effectiveStage,
-        dfr_status: isClosed ? 'PAID' : (dfrEntry?.dfr_status || 'OPEN'),
+        dfr_status: (isPaid ? 'PAID' : erp.tally_status === 'EXPORTED' ? 'TALLY_DONE' : 'OPEN') as DfrStatus,
         created_at: dfrEntry?.created_at || new Date(erp.br_date).toISOString(),
         updated_at: dfrEntry?.updated_at || erp.last_modified_datetime,
       };
@@ -344,7 +532,7 @@ class DfrService {
       // If manually marked as FILED, status is 'FILED'.
       // If exported/posted to Tally, status is 'PENDING'.
       // Otherwise undefined.
-      const rawFilingStatus = dfrEntry?.filing_status || erp.filing_status;
+      const rawFilingStatus = erp.filing_status;
       const filingStatus: FilingStatus | undefined =
         rawFilingStatus === 'FILED'
           ? 'FILED'
@@ -352,9 +540,9 @@ class DfrService {
           ? 'PENDING'
           : undefined;
 
-      const filingDate = dfrEntry?.filing_date || erp.filing_date || null;
-      const filedBy = dfrEntry?.filed_by || erp.filed_by || null;
-      const filedByName = dfrEntry?.filed_by_name || erp.filed_by_name || (filedBy ? userMap.get(filedBy) : null);
+      const filingDate = erp.filing_date || null;
+      const filedBy = erp.filed_by || null;
+      const filedByName = erp.filed_by_name || (filedBy ? userMap.get(filedBy) : null);
 
       items.push({
         header_id: erp.header_id,
@@ -387,27 +575,6 @@ class DfrService {
     }
 
     return items;
-  }
-
-  public getHolderHistory(headerId: number): HolderHistory[] {
-    const list = this.state.holderHistory
-      .filter(h => h.header_id === headerId)
-      .sort((a, b) => new Date(a.changed_at).getTime() - new Date(b.changed_at).getTime());
-
-    return list.map(item => {
-      const d = new Date(item.changed_at);
-      // Auto-sanitize legacy UTC 00:00:00 timestamps that render as 5:30:00 AM IST
-      if (d.getHours() === 5 && d.getMinutes() === 30 && d.getSeconds() === 0) {
-        const adjusted = new Date(d);
-        if (item.to_stage === 'BILL_INWARD') adjusted.setHours(10, 0, 0, 0);
-        else if (item.to_stage === 'IAD') adjusted.setHours(11, 30, 0, 0);
-        else if (item.to_stage === 'AO') adjusted.setHours(14, 15, 0, 0);
-        else if (item.to_stage === 'JMD') adjusted.setHours(16, 30, 0, 0);
-        else adjusted.setHours(17, 45, 0, 0);
-        return { ...item, changed_at: adjusted.toISOString() };
-      }
-      return item;
-    });
   }
 
   /**
@@ -464,19 +631,9 @@ class DfrService {
    * Retrieves the comprehensive, deduplicated chronological audit trail / history for a specific bill.
    */
   public getBillAuditHistory(headerId: number): AuditLogEntry[] {
-    // 1. Check if auditService has logs for this headerId
-    let logs = auditService.getLogsForBill(headerId);
-
-    // 2. If no logs exist or minimal logs, ensure ERP baseline events are synthesized
-    if (logs.length === 0) {
-      const erp = this.state.erpBills.find(b => b.header_id === headerId);
-      if (erp) {
-        this.synthesizeAuditEventsForBill(erp);
-        logs = auditService.getLogsForBill(headerId);
-      }
-    }
-
-    return logs.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+    const erp = this.state.erpBills.find(b => b.header_id === headerId);
+    if (erp) this.synthesizeAuditEventsForBill(erp); // deduplicated
+    return auditService.getLogsForBill(headerId).sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
   }
 
   /**
@@ -555,6 +712,7 @@ class DfrService {
         status_after: 'OPEN',
         source: 'ERP',
         timestamp: tIntake,
+        precision: 'date',
         action_label: 'Bill Received',
         note: `Assigned via Category Routing (${bill.category})`,
       }
@@ -584,6 +742,7 @@ class DfrService {
           status_after: 'CHECKED',
           source: 'ERP',
           timestamp: tChecked,
+          precision: 'none',
           action_label: 'Checked',
           note: 'Internal audit verification completed',
         }
@@ -614,6 +773,7 @@ class DfrService {
           status_after: 'PASSED',
           source: 'ERP',
           timestamp: tIadPass,
+          precision: 'none',
           action_label: 'Passed',
           note: 'Passed from IAD to AO for administrative approval',
         }
@@ -644,6 +804,7 @@ class DfrService {
           status_after: 'PASSED',
           source: 'ERP',
           timestamp: tAoPass,
+          precision: 'none',
           action_label: 'Passed',
           note: 'Administrative check passed; submitted to JMD for final executive approval',
         }
@@ -674,6 +835,7 @@ class DfrService {
           status_after: 'APPROVED',
           source: 'ERP',
           timestamp: tJmdPass,
+          precision: 'none',
           action_label: 'Passed',
           note: 'Approved by JMD; sent to Accounts for Tally export & payment disbursement',
         }
@@ -707,6 +869,7 @@ class DfrService {
           status_after: 'REJECTED',
           source: 'ERP',
           timestamp: tReject,
+          precision: 'none',
           action_label: 'Rejected',
           note: bill.rejection_reason || 'Bill returned with rejection remarks',
         }
@@ -719,9 +882,13 @@ class DfrService {
       bill.tally_status?.toUpperCase() === 'POSTED' ||
       bill.tally_exported_date
     ) {
-      const tTally = bill.tally_exported_date && bill.tally_exported_date.includes('T')
-        ? bill.tally_exported_date
-        : new Date(baseTime + 1000 * (60 * 420 + ((bill.header_id * 29) % 45))).toISOString();
+      const exportedAt = bill.tally_exported_date || '';
+      const hasTime = exportedAt.includes('T');
+      const tTally = hasTime
+        ? exportedAt
+        : exportedAt
+        ? new Date(`${exportedAt}T20:00:00`).toISOString()
+        : new Date(baseTime + 1000 * 60 * 420).toISOString();
       auditService.logUniqueEvent(
         `tally_export_${bill.header_id}`,
         'TALLY_EXPORTED',
@@ -742,238 +909,137 @@ class DfrService {
           status_after: 'EXPORTED',
           source: bill.tally_exported_date ? 'ERP' : 'DFR',
           timestamp: tTally,
+          precision: hasTime ? undefined : exportedAt ? 'date' : 'none',
           action_label: 'Tally Exported',
           note: 'Confirmed bill posted to Tally software',
         }
       );
     }
 
-    // 8. Physical Filing
-    if (bill.filing_status === 'FILED') {
-      const tFiling = bill.filing_date && bill.filing_date.includes('T')
-        ? bill.filing_date
-        : new Date(baseTime + 1000 * (60 * 440 + ((bill.header_id * 31) % 45))).toISOString();
-      const filedUser = bill.filed_by_name
-        ? this.state.users.find(u => u.full_name === bill.filed_by_name) || accountsUser
-        : accountsUser;
-      auditService.logUniqueEvent(
-        `filing_${bill.header_id}`,
-        'FILED',
-        'Physical filing completed',
-        filedUser,
-        {
-          header_id: bill.header_id,
-          br_no: bill.br_no,
-          bill_no: bill.bill_no,
-          user_id: filedUser.id,
-          user_name: filedUser.full_name,
-          user_role: filedUser.role,
-          previous_stage: 'TALLY',
-          new_stage: 'FILING',
-          previous_holder: accountsUser.full_name,
-          new_holder: filedUser.full_name,
-          status_before: 'EXPORTED',
-          status_after: 'FILED',
-          source: 'DFR',
-          timestamp: tFiling,
-          action_label: 'Filed',
-          note: 'Physical filing completed in document archives',
-        }
-      );
-    }
+    // Filing is a DFR action: its log entry comes from the server
   }
 
   // ============================================================================
   // MUTATIONS (Category Mappings & Human Checkpoints)
   // ============================================================================
 
+  private audit(action: string, details: string, meta?: AuditLogMeta) {
+    auditService.log(action, details, authService.getCurrentUser(), meta);
+  }
+
+  private async saveMapping(m: CategoryHolderMapping, isNew: boolean) {
+    this.saveStateToStorage();
+    if (await this.commit('/api/category-mappings', 'POST', m)) {
+      this.audit(
+        isNew ? 'CATEGORY_MAP_CREATE' : 'CATEGORY_MAP_UPDATE',
+        `${isNew ? 'Added' : 'Updated'} category mapping: ${m.category} → ${m.holder_name} (${m.is_active ? 'Active' : 'Inactive'})`
+      );
+    }
+  }
+
   public addCategoryMapping(category: string, holderId: string) {
-    const user = this.state.users.find(u => u.id === holderId);
-    const newMapping: CategoryHolderMapping = {
+    const m: CategoryHolderMapping = {
       id: `map-${Date.now()}`,
       category: category.trim().toUpperCase(),
       holder_id: holderId,
-      holder_name: user?.full_name || 'Staff',
+      holder_name: this.state.users.find(u => u.id === holderId)?.full_name || 'Staff',
       is_active: true,
       updated_at: new Date().toISOString(),
     };
-    this.state.categoryMappings.push(newMapping);
-    this.saveStateToStorage();
-
-    auditService.log(
-      'CATEGORY_MAP_CREATE',
-      `Added category mapping: ${newMapping.category} → ${newMapping.holder_name}`,
-      authService.getCurrentUser()
-    );
+    this.state.categoryMappings.push(m);
+    return this.saveMapping(m, true);
   }
 
-  public updateCategoryMapping(id: string, category: string, holderId: string, isActive: boolean = true) {
-    const user = this.state.users.find(u => u.id === holderId);
-    this.state.categoryMappings = (this.state.categoryMappings || []).map(m => {
-      if (m.id === id) {
-        return {
-          ...m,
-          category: category.trim().toUpperCase(),
-          holder_id: holderId,
-          holder_name: user?.full_name || m.holder_name,
-          is_active: isActive,
-          updated_at: new Date().toISOString(),
-        };
-      }
-      return m;
-    });
-    this.saveStateToStorage();
-
-    auditService.log(
-      'CATEGORY_MAP_UPDATE',
-      `Updated category mapping: ${category.trim().toUpperCase()} → ${user?.full_name || holderId} (${isActive ? 'Active' : 'Inactive'})`,
-      authService.getCurrentUser()
-    );
+  public async updateCategoryMapping(id: string, category: string, holderId: string, isActive: boolean = true) {
+    const m = this.state.categoryMappings.find(x => x.id === id);
+    if (!m) return;
+    m.category = category.trim().toUpperCase();
+    m.holder_id = holderId;
+    m.holder_name = this.state.users.find(u => u.id === holderId)?.full_name || m.holder_name;
+    m.is_active = isActive;
+    m.updated_at = new Date().toISOString();
+    return this.saveMapping(m, false);
   }
 
-  public deleteCategoryMapping(id: string) {
-    const m = (this.state.categoryMappings || []).find(x => x.id === id);
-    this.state.categoryMappings = (this.state.categoryMappings || []).filter(item => item.id !== id);
+  public async deleteCategoryMapping(id: string) {
+    const m = this.state.categoryMappings.find(x => x.id === id);
+    this.state.categoryMappings = this.state.categoryMappings.filter(x => x.id !== id);
     this.saveStateToStorage();
-
-    auditService.log(
-      'CATEGORY_MAP_DELETE',
-      `Deleted category mapping for ${m?.category || id}`,
-      authService.getCurrentUser()
-    );
-  }
-
-  public createLabel(name: string, color: string, description?: string): DfrLabel {
-    const newLabel: DfrLabel = {
-      id: `lbl-${Date.now()}`,
-      name,
-      color,
-      description,
-    };
-    this.state.labels.push(newLabel);
-    this.saveStateToStorage();
-
-    auditService.log(
-      'LABEL_CHANGE',
-      `Created custom label "${name}" (${color})`,
-      authService.getCurrentUser()
-    );
-
-    return newLabel;
-  }
-
-  public updateLabel(id: string, name: string, color: string, description?: string) {
-    const lbl = this.state.labels.find(l => l.id === id);
-    if (lbl) {
-      lbl.name = name;
-      lbl.color = color;
-      lbl.description = description;
-      this.saveStateToStorage();
-
-      auditService.log(
-        'LABEL_CHANGE',
-        `Updated custom label "${name}"`,
-        authService.getCurrentUser()
-      );
+    if (await this.commit(`/api/category-mappings/${id}`, 'DELETE')) {
+      this.audit('CATEGORY_MAP_DELETE', `Deleted category mapping for ${m?.category || id}`);
     }
   }
 
-  public deleteLabel(id: string) {
-    const lbl = this.state.labels.find(l => l.id === id);
+  private async saveLabel(label: DfrLabel, verb: string) {
+    this.saveStateToStorage();
+    if (await this.commit('/api/labels', 'POST', label)) {
+      this.audit('LABEL_CHANGE', `${verb} label "${label.name}"`);
+    }
+  }
+
+  public createLabel(name: string, color: string, description?: string) {
+    const label: DfrLabel = { id: `lbl-${Date.now()}`, name, color, description };
+    this.state.labels.push(label);
+    return this.saveLabel(label, 'Created');
+  }
+
+  public async updateLabel(id: string, name: string, color: string, description?: string) {
+    const label = this.state.labels.find(l => l.id === id);
+    if (!label) return;
+    Object.assign(label, { name, color, description });
+    return this.saveLabel(label, 'Updated');
+  }
+
+  public async deleteLabel(id: string) {
+    const label = this.state.labels.find(l => l.id === id);
     this.state.labels = this.state.labels.filter(l => l.id !== id);
-    // Clean up bill associations
-    Object.keys(this.state.billLabelsMap).forEach(headerIdStr => {
-      const headerId = Number(headerIdStr);
-      this.state.billLabelsMap[headerId] = (this.state.billLabelsMap[headerId] || []).filter(
-        lId => lId !== id
-      );
-    });
     this.saveStateToStorage();
-
-    auditService.log(
-      'LABEL_CHANGE',
-      `Deleted custom label "${lbl?.name || id}"`,
-      authService.getCurrentUser()
-    );
+    if (await this.commit(`/api/labels/${id}`, 'DELETE')) {
+      this.audit('LABEL_CHANGE', `Deleted label "${label?.name || id}"`);
+    }
   }
 
-  public toggleBillLabel(headerId: number, labelId: string) {
+  public async toggleBillLabel(headerId: number, labelId: string) {
     const list = this.state.billLabelsMap[headerId] || [];
-    if (list.includes(labelId)) {
-      this.state.billLabelsMap[headerId] = list.filter(id => id !== labelId);
-    } else {
-      this.state.billLabelsMap[headerId] = [...list, labelId];
-    }
+    const attached = !list.includes(labelId);
+    this.state.billLabelsMap[headerId] = attached ? [...list, labelId] : list.filter(id => id !== labelId);
     this.saveStateToStorage();
+    await this.commit(`/api/bills/${headerId}/labels`, 'POST', { label_id: labelId, attached });
   }
 
-  public confirmHandover(
-    headerId: number,
-    toHolderId: string,
-    toStage: ProcessStage,
-    actorUserId: string,
-    note?: string
-  ) {
-    let dfr = this.state.dfrBills.find(x => x.header_id === headerId);
-    if (!dfr) {
-      dfr = {
-        header_id: headerId,
-        current_holder_id: toHolderId,
-        current_stage: toStage,
-        dfr_status: 'OPEN',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      };
-      this.state.dfrBills.push(dfr);
-    }
-
-    const fromHolderId = dfr.current_holder_id;
-    const fromStage = dfr.current_stage;
-
-    dfr.current_holder_id = toHolderId;
-    dfr.current_stage = toStage;
-    dfr.updated_at = new Date().toISOString();
-
-    const maxHistoryId = this.state.holderHistory.reduce((max, h) => Math.max(max, h.id), 0);
-    this.state.holderHistory.push({
-      id: maxHistoryId + 1,
-      header_id: headerId,
-      from_holder_id: fromHolderId,
-      to_holder_id: toHolderId,
-      from_stage: fromStage,
-      to_stage: toStage,
-      changed_by: actorUserId,
-      source: 'Manual Handover',
-      note: note || 'Physical custody handover confirmed',
-      changed_at: new Date().toISOString(),
-    });
-
+  public async confirmHandover(headerId: number, toHolderId: string, toStage: ProcessStage, note?: string): Promise<boolean> {
+    const erp = this.state.erpBills.find(x => x.header_id === headerId);
+    const before = this.getBillByHeaderId(headerId);
+    if (!erp || !before) return false;
+    const erpStage = mapErpToDfrStage(erp);
+    this.state.overrides = {
+      ...this.state.overrides,
+      [headerId]: { holder_id: toHolderId, stage: toStage, erp_stage: erpStage, updated_at: new Date().toISOString() },
+    };
     this.saveStateToStorage();
 
-    const actor = authService.getCurrentUser();
-    const fromUser = this.state.users.find(u => u.id === fromHolderId);
-    const toUser = this.state.users.find(u => u.id === toHolderId);
-    const erp = this.state.erpBills.find(x => x.header_id === headerId);
-
-    auditService.log(
-      'MOVED',
-      `Moved custody for bill #${headerId} (${erp?.br_no || 'BR'}): ${fromUser?.full_name || 'Inward'} → ${toUser?.full_name || toHolderId} (${STAGE_DISPLAY_NAMES[toStage]})`,
-      actor,
-      {
+    const ok = await this.commit(`/api/bills/${headerId}/handover`, 'POST', {
+      to_holder_id: toHolderId,
+      to_stage: toStage,
+      erp_stage: erpStage,
+      from_holder_id: before.current_holder_id,
+      from_stage: before.current_stage,
+      note,
+    });
+    if (ok) {
+      const to = this.state.users.find(u => u.id === toHolderId)?.full_name || toHolderId;
+      this.audit('MOVED', `Moved ${erp.br_no}: ${before.current_holder_name} → ${to} (${STAGE_DISPLAY_NAMES[toStage]})`, {
         header_id: headerId,
-        br_no: erp?.br_no,
-        bill_no: erp?.bill_no,
-        previous_stage: fromStage,
+        br_no: erp.br_no,
+        bill_no: erp.bill_no,
+        previous_stage: before.current_stage,
         new_stage: toStage,
-        previous_holder: fromUser?.full_name || 'Inward',
-        new_holder: toUser?.full_name || toHolderId,
-        note: note || 'Physical custody handover confirmed',
-        source: 'DFR',
-        action_label: 'Moved',
-        previous_value: fromUser?.full_name,
-        new_value: toUser?.full_name,
-      }
-    );
+        previous_holder: before.current_holder_name,
+        new_holder: to,
+        note: note || null,
+      });
+    }
+    return ok;
   }
 
   public setSyncInterval(minutes: number) {
@@ -995,382 +1061,104 @@ class DfrService {
     );
   }
 
-  public markMovedToTally(headerId: number, actorUserId: string, note?: string) {
-    const actorUser = this.state.users.find(u => u.id === actorUserId) || authService.getCurrentUser();
-    if (!isTallyTrackerAuthorized(actorUser)) {
-      console.warn(`[Security] Unauthorized attempt to move bill #${headerId} to Tally by user: ${actorUserId}`);
-      return;
+  /** Common path for tally / payment / filing actions on one bill */
+  private async billAction(
+    headerId: number,
+    path: string,
+    body: Record<string, unknown>,
+    applyLocal: (erp: ErpBill) => void,
+    log: { action: string; text: string; newStage: ProcessStage; note?: string }
+  ): Promise<boolean> {
+    if (!isTallyTrackerAuthorized(authService.getCurrentUser())) {
+      this.errorHandler('Only Accounts and management can do this.');
+      return false;
     }
-
-    const dfr = this.state.dfrBills.find(x => x.header_id === headerId);
     const erp = this.state.erpBills.find(x => x.header_id === headerId);
-    if (!dfr || !erp) return;
-
-    const nowIso = new Date().toISOString();
-    const fromHolderId = dfr.current_holder_id;
-    const fromStage = dfr.current_stage;
-    const fromUser = this.state.users.find(u => u.id === fromHolderId);
-    const actorName = actorUser?.full_name || actorUserId;
-
-    dfr.current_stage = 'TALLY';
-    dfr.dfr_status = 'TALLY_DONE';
-    dfr.updated_at = nowIso;
-
-    erp.tally_status = 'EXPORTED';
-    erp.tally_exported_date = nowIso;
-
-    const maxHistoryId = this.state.holderHistory.reduce((max, h) => Math.max(max, h.id), 0);
-    this.state.holderHistory.push({
-      id: maxHistoryId + 1,
-      header_id: headerId,
-      br_no: erp.br_no,
-      bill_no: erp.bill_no,
-      from_holder_id: fromHolderId,
-      to_holder_id: actorUserId,
-      from_stage: fromStage,
-      to_stage: 'TALLY',
-      action: 'TALLY_EXPORTED',
-      changed_by: actorUserId,
-      user_name: actorName,
-      source: 'DFR',
-      note: note || 'Confirmed bill posted to Tally software',
-      changed_at: nowIso,
-    });
-
-    // Rule: Immediately exclude from A-10 Critical alerts upon Accounts/Tally Export
-    this.state.alerts = this.state.alerts.filter(
-      a => !(a.header_id === headerId && a.band === 'A-10')
-    );
-
+    const before = this.getBillByHeaderId(headerId);
+    if (!erp || !before) return false;
+    applyLocal(erp);
     this.saveStateToStorage();
-
-    // Persist to backend MongoDB
-    try {
-      fetch('/api/tally/mark-exported', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...authService.authHeaders(),
-        },
-        body: JSON.stringify({
-          header_id: headerId,
-          tally_exported_date: nowIso,
-          bill_data: erp,
-        }),
-      }).catch(e => console.warn('Tally backend sync notice:', e));
-    } catch (e) {
-      // Offline fallback
-    }
-
-    const actor = authService.getCurrentUser();
-    auditService.log(
-      'TALLY_EXPORTED',
-      `Exported bill #${headerId} (${erp.br_no || 'BR'}) to Tally software`,
-      actor,
-      {
+    const ok = await this.commit(path, 'POST', { header_id: headerId, ...body });
+    if (ok) {
+      this.audit(log.action, `${log.text}: ${erp.br_no}`, {
         header_id: headerId,
         br_no: erp.br_no,
         bill_no: erp.bill_no,
-        previous_stage: fromStage,
-        new_stage: 'TALLY',
-        previous_holder: fromUser?.full_name || 'Accounts',
-        new_holder: actorName,
-        note: note || 'Confirmed bill posted to Tally software',
-        source: 'DFR',
-        action_label: 'Tally Exported',
-        previous_value: fromStage,
-        new_value: 'TALLY',
-      }
+        previous_stage: before.current_stage,
+        new_stage: log.newStage,
+        previous_holder: before.current_holder_name,
+        note: log.note || null,
+      });
+    }
+    return ok;
+  }
+
+  public markMovedToTally(headerId: number, note?: string) {
+    const now = new Date().toISOString();
+    const bill = this.state.erpBills.find(x => x.header_id === headerId);
+    return this.billAction(
+      headerId,
+      '/api/tally/mark-exported',
+      { tally_exported_date: now, bill_data: bill && { ...bill } },
+      erp => {
+        erp.tally_status = 'EXPORTED';
+        erp.tally_exported_date = now;
+        this.state.alerts = this.state.alerts.filter(a => a.header_id !== headerId);
+      },
+      { action: 'TALLY_EXPORTED', text: 'Exported to Tally', newStage: 'TALLY', note }
     );
   }
 
-  public markPaymentCompleted(headerId: number, actorUserId: string, note?: string) {
-    const dfr = this.state.dfrBills.find(x => x.header_id === headerId);
-    const erp = this.state.erpBills.find(x => x.header_id === headerId);
-    if (!dfr || !erp) return;
-
-    const nowIso = new Date().toISOString();
-    const fromHolderId = dfr.current_holder_id;
-    const fromStage = dfr.current_stage;
-    const actorUser = this.state.users.find(u => u.id === actorUserId) || authService.getCurrentUser();
-    const actorName = actorUser?.full_name || actorUserId;
-
-    dfr.dfr_status = 'PAID';
-    dfr.updated_at = nowIso;
-
-    erp.bill_status = 'PAID';
-
-    const maxHistoryId = this.state.holderHistory.reduce((max, h) => Math.max(max, h.id), 0);
-    this.state.holderHistory.push({
-      id: maxHistoryId + 1,
-      header_id: headerId,
-      br_no: erp.br_no,
-      bill_no: erp.bill_no,
-      from_holder_id: fromHolderId,
-      to_holder_id: actorUserId,
-      from_stage: fromStage,
-      to_stage: fromStage,
-      action: 'PAYMENT_COMPLETE',
-      changed_by: actorUserId,
-      user_name: actorName,
-      source: 'DFR',
-      note: note || 'Confirmed payment completion & bank disbursement',
-      changed_at: nowIso,
-    });
-
-    this.saveStateToStorage();
-
-    const actor = authService.getCurrentUser();
-    auditService.log(
-      'PAYMENT_COMPLETE',
-      `Marked bill #${headerId} (${erp.br_no || 'BR'}) as Paid & disbursed`,
-      actor,
-      {
-        header_id: headerId,
-        br_no: erp.br_no,
-        bill_no: erp.bill_no,
-        previous_stage: fromStage,
-        new_stage: fromStage,
-        note: note || 'Confirmed payment completion & bank disbursement',
-        source: 'DFR',
-        action_label: 'Payment Done',
-        previous_value: 'TALLY_DONE',
-        new_value: 'PAID',
-      }
+  public markPaymentCompleted(headerId: number, note?: string) {
+    return this.billAction(
+      headerId,
+      `/api/bills/${headerId}/payment`,
+      {},
+      () => {
+        this.state.paidIds = [...(this.state.paidIds || []), headerId];
+      },
+      { action: 'PAYMENT_COMPLETE', text: 'Payment completed', newStage: 'ACCOUNTS', note }
     );
   }
 
-  public markBillAsFiled(headerId: number, actorUserId: string, note?: string) {
-    const actorUser = this.state.users.find(u => u.id === actorUserId) || authService.getCurrentUser();
-    if (!isFilingAuthorized(actorUser)) {
-      console.warn(`[Security] Unauthorized attempt to file bill #${headerId} by user: ${actorUserId}`);
-      return;
-    }
-
-    let dfr = this.state.dfrBills.find(x => x.header_id === headerId);
-    let erp = this.state.erpBills.find(x => x.header_id === headerId);
-    if (!erp) return;
-
-    if (!dfr) {
-      dfr = {
-        header_id: headerId,
-        current_holder_id: actorUserId,
-        current_stage: 'FILING',
-        dfr_status: 'OPEN',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      };
-      this.state.dfrBills.push(dfr);
-    }
-
-    const nowIso = new Date().toISOString();
-    const fromHolderId = dfr.current_holder_id;
-    const fromStage = dfr.current_stage;
-    const fromUser = this.state.users.find(u => u.id === fromHolderId);
-    const actorName = actorUser?.full_name || actorUserId;
-
-    dfr.current_stage = 'FILING';
-    dfr.current_holder_id = actorUserId;
-    dfr.filing_status = 'FILED';
-    dfr.filing_date = nowIso;
-    dfr.filed_by = actorUserId;
-    dfr.filed_by_name = actorName;
-    dfr.updated_at = nowIso;
-
-    erp.filing_status = 'FILED';
-    erp.filing_date = nowIso;
-    erp.filed_by = actorUserId;
-    erp.filed_by_name = actorName;
-
-    const maxHistoryId = this.state.holderHistory.reduce((max, h) => Math.max(max, h.id), 0);
-    this.state.holderHistory.push({
-      id: maxHistoryId + 1,
-      header_id: headerId,
-      br_no: erp.br_no,
-      bill_no: erp.bill_no,
-      from_holder_id: fromHolderId,
-      to_holder_id: actorUserId,
-      from_stage: fromStage,
-      to_stage: 'FILING',
-      action: 'FILED',
-      changed_by: actorUserId,
-      user_name: actorName,
-      source: 'DFR',
-      note: note || 'Physically filed bill in archives after Tally export',
-      changed_at: nowIso,
-    });
-
-    // Rule: Exclude filed bills from active A-10 alerts
-    this.state.alerts = this.state.alerts.filter(
-      a => !(a.header_id === headerId && a.band === 'A-10')
-    );
-
-    this.saveStateToStorage();
-
-    // Persist to backend MongoDB
-    try {
-      fetch('/api/filing/mark-filed', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...authService.authHeaders(),
-        },
-        body: JSON.stringify({
-          header_id: headerId,
-          filing_date: nowIso,
-          filed_by: actorUserId,
-          filed_by_name: actorName,
-          bill_data: erp,
-        }),
-      }).catch(e => console.warn('Filing backend sync notice:', e));
-    } catch (e) {
-      // Offline fallback
-    }
-
-    const actor = authService.getCurrentUser();
-    auditService.log(
-      'FILED',
-      `Physically filed bill #${headerId} (${erp.br_no || 'BR'}) in archives`,
-      actor,
-      {
-        header_id: headerId,
-        br_no: erp.br_no,
-        bill_no: erp.bill_no,
-        previous_stage: fromStage,
-        new_stage: 'FILING',
-        previous_holder: fromUser?.full_name || 'Accounts',
-        new_holder: actorName,
-        note: note || 'Physically filed bill in archives after Tally export',
-        source: 'DFR',
-        action_label: 'Filed',
-        previous_value: fromStage,
-        new_value: 'FILING',
-      }
+  public markBillAsFiled(headerId: number, note?: string) {
+    const now = new Date().toISOString();
+    const user = authService.getCurrentUser();
+    const bill = this.state.erpBills.find(x => x.header_id === headerId);
+    return this.billAction(
+      headerId,
+      '/api/filing/mark-filed',
+      { filing_date: now, bill_data: bill && { ...bill } },
+      erp => {
+        erp.filing_status = 'FILED';
+        erp.filing_date = now;
+        erp.filed_by = user?.id;
+        erp.filed_by_name = user?.full_name;
+      },
+      { action: 'FILED', text: 'Physically filed', newStage: 'FILING', note }
     );
   }
 
-  public revokeBillFiling(headerId: number, actorUserId: string, note?: string) {
-    const actorUser = this.state.users.find(u => u.id === actorUserId) || authService.getCurrentUser();
-    if (!isFilingAuthorized(actorUser)) {
-      console.warn(`[Security] Unauthorized attempt to revoke filing for bill #${headerId} by user: ${actorUserId}`);
-      return;
-    }
-
-    let dfr = this.state.dfrBills.find(x => x.header_id === headerId);
-    let erp = this.state.erpBills.find(x => x.header_id === headerId);
-    if (!erp) return;
-
-    const nowIso = new Date().toISOString();
-    const fromHolderId = dfr?.current_holder_id || actorUserId;
-    const fromStage = dfr?.current_stage || 'FILING';
-    const actorName = actorUser?.full_name || actorUserId;
-
-    // Accounts custodian resolution
-    const accountsUser = this.state.users.find(
-      u => u.department === 'ACCOUNTS' || u.username === 'accounts' || u.id === 'user-011'
-    );
-    const targetHolderId = accountsUser?.id || 'user-011';
-    const targetHolderName = accountsUser?.full_name || 'ACCOUNTS';
-
-    // Revert stage and filing status
-    if (dfr) {
-      dfr.current_stage = 'ACCOUNTS';
-      dfr.current_holder_id = targetHolderId;
-      dfr.filing_status = 'PENDING';
-      dfr.filing_date = null;
-      dfr.filed_by = null;
-      dfr.filed_by_name = null;
-      dfr.updated_at = nowIso;
-    }
-
-    erp.filing_status = 'PENDING';
-    erp.filing_date = null;
-    erp.filed_by = null;
-    erp.filed_by_name = null;
-
-    const maxHistoryId = this.state.holderHistory.reduce((max, h) => Math.max(max, h.id), 0);
-    this.state.holderHistory.push({
-      id: maxHistoryId + 1,
-      header_id: headerId,
-      br_no: erp.br_no,
-      bill_no: erp.bill_no,
-      from_holder_id: fromHolderId,
-      to_holder_id: targetHolderId,
-      from_stage: fromStage,
-      to_stage: 'ACCOUNTS',
-      action: 'FILING_REVOKED',
-      changed_by: actorUserId,
-      user_name: actorName,
-      source: 'DFR',
-      note: note || 'Revoked / Undid filing; returned bill to Pending Filing queue',
-      changed_at: nowIso,
-    });
-
-    this.saveStateToStorage();
-
-    // Persist to backend MongoDB
-    try {
-      fetch('/api/filing/revoke-filing', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...authService.authHeaders(),
-        },
-        body: JSON.stringify({
-          header_id: headerId,
-          revoked_by: actorUserId,
-          revoked_by_name: actorName,
-          note: note,
-          bill_data: erp,
-        }),
-      }).catch(e => console.warn('Filing backend sync notice:', e));
-    } catch (e) {
-      // Offline fallback
-    }
-
-    const actor = authService.getCurrentUser();
-    auditService.log(
-      'FILING_REVOKED',
-      `Revoked physical filing for bill #${headerId} (${erp.br_no || 'BR'}) - returned to Pending Filing queue`,
-      actor,
-      {
-        header_id: headerId,
-        br_no: erp.br_no,
-        bill_no: erp.bill_no,
-        previous_stage: 'FILING',
-        new_stage: 'ACCOUNTS',
-        previous_holder: actorName,
-        new_holder: targetHolderName,
-        note: note || 'Revoked / Undid filing; returned bill to Pending Filing queue',
-        source: 'DFR',
-        action_label: 'Filing Revoked',
-        previous_value: 'FILING',
-        new_value: 'ACCOUNTS',
-      }
+  public revokeBillFiling(headerId: number, note?: string) {
+    return this.billAction(
+      headerId,
+      '/api/filing/revoke-filing',
+      {},
+      erp => {
+        erp.filing_status = undefined;
+        erp.filing_date = null;
+        erp.filed_by = null;
+        erp.filed_by_name = null;
+      },
+      { action: 'FILING_REVOKED', text: 'Filing undone, back to Pending Filing', newStage: 'ACCOUNTS', note }
     );
   }
 
-  public acknowledgeAlert(alertId: number, userId: string) {
+  public async acknowledgeAlert(alertId: number) {
     const alert = this.state.alerts.find(a => a.id === alertId);
-    if (alert) {
-      alert.acknowledged_by = userId;
-      alert.acknowledged_at = new Date().toISOString();
-      this.saveStateToStorage();
-
-      const actor = authService.getCurrentUser();
-      const erp = this.state.erpBills.find(x => x.header_id === alert.header_id);
-      auditService.log(
-        'ALERT_ACKNOWLEDGE',
-        `Acknowledged ${alert.band} critical alert for bill #${alert.header_id} (${erp?.br_no || 'BR'})`,
-        actor,
-        {
-          header_id: alert.header_id,
-          br_no: erp?.br_no,
-          bill_no: erp?.bill_no,
-          action_label: 'Alert Acknowledged',
-          source: 'DFR',
-        }
-      );
+    if (!alert) return;
+    if (await this.commit(`/api/bills/${alert.header_id}/ack`, 'POST', {})) {
+      this.audit('ALERT_ACKNOWLEDGE', `Acknowledged ${alert.band} alert`, { header_id: alert.header_id });
     }
   }
 
@@ -1378,7 +1166,18 @@ class DfrService {
   // SYNCHRONIZATION WITH SELSOFT ERP API
   // ============================================================================
 
-  public async syncErpBillsNow(forceFullSync: boolean = true): Promise<SyncState> {
+  /** Fetches ERP bills and shared DFR data. Calls made while a sync is running share its result. */
+  public syncErpBillsNow(forceFullSync: boolean = true): Promise<SyncState> {
+    if (!authService.isAuthenticated()) return Promise.resolve(this.state.syncState);
+    if (!this.syncInFlight) {
+      this.syncInFlight = this.runSync(forceFullSync).finally(() => {
+        this.syncInFlight = null;
+      });
+    }
+    return this.syncInFlight;
+  }
+
+  private async runSync(forceFullSync: boolean): Promise<SyncState> {
     this.state.syncState.is_syncing = true;
     this.state.syncState.last_error = undefined;
     this.notifyListeners();
@@ -1423,15 +1222,12 @@ class DfrService {
 
         const existingDfrMap = new Map(this.state.dfrBills.map(b => [b.header_id, b]));
 
-        let maxHistoryId = this.state.holderHistory.reduce((max, h) => Math.max(max, h.id), 0);
-
         // Process all incoming bills: new intakes + automated stage transitions
         for (const incomingBill of result.allBills) {
           const erpStage = mapErpToDfrStage(incomingBill);
 
           if (!existingDfrMap.has(incomingBill.header_id)) {
             // CASE 1: Brand New Bill Ingestion (Assigned to Person via Category Mapping)
-            const initialHolder = this.resolveInitialHolderForCategory(incomingBill.category);
             const currentHolder = this.resolveHolderForBill(incomingBill.category, erpStage);
 
             const newDfr: DfrBillTracking = {
@@ -1446,94 +1242,6 @@ class DfrService {
             this.state.dfrBills.push(newDfr);
             existingDfrMap.set(incomingBill.header_id, newDfr);
 
-            // 1. Initial Intake Event
-            // 1. Initial Intake Event at 10:00 AM local office hours
-            let baseTime: number;
-            const dateStr = incomingBill.br_date || incomingBill.bill_date;
-            if (dateStr && !dateStr.includes('T') && dateStr.split('-').length === 3) {
-              const [y, m, d] = dateStr.split('-').map(Number);
-              baseTime = new Date(y, m - 1, d, 10, 0, 0).getTime();
-            } else {
-              baseTime = new Date(dateStr || Date.now()).getTime();
-            }
-
-            this.state.holderHistory.push({
-              id: ++maxHistoryId,
-              header_id: incomingBill.header_id,
-              from_holder_id: null,
-              to_holder_id: initialHolder.id,
-              from_stage: null,
-              to_stage: 'BILL_INWARD',
-              changed_by: 'ERP_SYNC',
-              source: 'ERP Sync',
-              note: `Initial intake assigned to ${initialHolder.full_name} via Category Mapping (${incomingBill.category})`,
-              changed_at: new Date(baseTime).toISOString(),
-            });
-
-            // 2. Sequential Audit Trail Progression if bill is already further down the pipeline
-            const iadUser = this.state.users.find(u => u.username === 'iad' || u.id === 'user-004') || initialHolder;
-            const aoUser = this.state.users.find(u => u.username === 'ao' || u.id === 'user-005') || initialHolder;
-            const jmdUser = this.state.users.find(u => u.username === 'jmd' || u.id === 'user-007') || initialHolder;
-
-            if (erpStage === 'IAD' || erpStage === 'AO' || erpStage === 'JMD' || erpStage === 'ACCOUNTS') {
-              this.state.holderHistory.push({
-                id: ++maxHistoryId,
-                header_id: incomingBill.header_id,
-                from_holder_id: initialHolder.id,
-                to_holder_id: iadUser.id,
-                from_stage: 'BILL_INWARD',
-                to_stage: 'IAD',
-                changed_by: 'ERP_SYNC',
-                source: 'ERP Sync',
-                note: `Bill submitted to IAD for internal audit verification`,
-                changed_at: new Date(baseTime + 1000 * 60 * 90).toISOString(),
-              });
-            }
-
-            if (erpStage === 'AO' || erpStage === 'JMD' || erpStage === 'ACCOUNTS') {
-              this.state.holderHistory.push({
-                id: ++maxHistoryId,
-                header_id: incomingBill.header_id,
-                from_holder_id: iadUser.id,
-                to_holder_id: aoUser.id,
-                from_stage: 'IAD',
-                to_stage: 'AO',
-                changed_by: 'ERP_SYNC',
-                source: 'ERP Sync',
-                note: `Audit verified by IAD; forwarded to AO for administrative approval`,
-                changed_at: new Date(baseTime + 1000 * 60 * 255).toISOString(),
-              });
-            }
-
-            if (erpStage === 'JMD' || erpStage === 'ACCOUNTS') {
-              this.state.holderHistory.push({
-                id: ++maxHistoryId,
-                header_id: incomingBill.header_id,
-                from_holder_id: aoUser.id,
-                to_holder_id: jmdUser.id,
-                from_stage: 'AO',
-                to_stage: 'JMD',
-                changed_by: 'ERP_SYNC',
-                source: 'ERP Sync',
-                note: `Administrative check passed by AO; submitted to JMD for final executive approval`,
-                changed_at: new Date(baseTime + 1000 * 60 * 390).toISOString(),
-              });
-            }
-
-            if (erpStage === 'ACCOUNTS') {
-              this.state.holderHistory.push({
-                id: ++maxHistoryId,
-                header_id: incomingBill.header_id,
-                from_holder_id: jmdUser.id,
-                to_holder_id: jmdUser.id,
-                from_stage: 'JMD',
-                to_stage: 'ACCOUNTS',
-                changed_by: 'ERP_SYNC',
-                source: 'ERP Sync',
-                note: `Approved by JMD; sent to Accounts for Tally export & payment disbursement`,
-                changed_at: new Date(baseTime + 1000 * 60 * 465).toISOString(),
-              });
-            }
           } else {
             // CASE 2: Existing Bill — Check for ERP Process Stage Progression
             const existingDfr = existingDfrMap.get(incomingBill.header_id)!;
@@ -1551,24 +1259,6 @@ class DfrService {
               if (incomingBill.bill_status === 'PAID') {
                 existingDfr.dfr_status = 'PAID';
               }
-
-              // Append permanent sequential audit record to Holder History
-              this.state.holderHistory.push({
-                id: ++maxHistoryId,
-                header_id: incomingBill.header_id,
-                br_no: incomingBill.br_no,
-                bill_no: incomingBill.bill_no,
-                from_holder_id: fromHolder.id,
-                to_holder_id: toHolder.id,
-                from_stage: previousStage,
-                to_stage: erpStage,
-                action: 'PASSED',
-                changed_by: 'ERP_SYNC',
-                user_name: toHolder.full_name,
-                source: 'ERP',
-                note: `ERP process stage progressed: ${STAGE_DISPLAY_NAMES[previousStage] || previousStage} (${fromHolder.full_name}) → ${STAGE_DISPLAY_NAMES[erpStage] || erpStage} (${toHolder.full_name})`,
-                changed_at: new Date().toISOString(),
-              });
 
               // Also log to auditService
               auditService.logUniqueEvent(
@@ -1667,25 +1357,29 @@ class DfrService {
       });
     }
 
+    await this.loadShared();
     this.saveStateToStorage();
-
-    // Non-destructive persist & merge with backend MongoDB
-    try {
-      fetch('/api/tally/sync-merge', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...authService.authHeaders(),
-        },
-        body: JSON.stringify({
-          bills: this.state.erpBills,
-        }),
-      }).catch(e => console.warn('Backend tally merge notice:', e));
-    } catch (e) {
-      // Offline fallback
-    }
-
+    await this.sendTallyChanges();
     return this.state.syncState;
+  }
+
+  /** Sends exported bills to the permanent archive; only bills that changed since the last send. */
+  private async sendTallyChanges() {
+    if (!isTallyTrackerAuthorized(authService.getCurrentUser())) return;
+    const sigs = new Map<number, string>();
+    const changed = this.state.erpBills.filter(b => {
+      if (b.tally_status !== 'EXPORTED') return false;
+      const sig = [b.br_no, b.br_date, b.category, b.supplier, b.bill_no, b.bill_date, b.amount, b.bill_status].join('|');
+      sigs.set(b.header_id, sig);
+      return this.sentToTally.get(b.header_id) !== sig;
+    });
+    if (changed.length === 0) return;
+    try {
+      await this.request('/api/tally/sync-merge', 'POST', { bills: changed });
+      changed.forEach(b => this.sentToTally.set(b.header_id, sigs.get(b.header_id)!));
+    } catch (e) {
+      console.warn('Tally archive not updated, will retry on next sync:', e);
+    }
   }
 
   private startAutoSyncSchedule() {

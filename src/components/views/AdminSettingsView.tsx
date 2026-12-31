@@ -1,3 +1,5 @@
+import { PageHeader } from '../ui/PageHeader';
+import { DataTable } from '../ui/DataTable';
 import React, { useState, useEffect } from 'react';
 import {
   Settings,
@@ -36,6 +38,8 @@ import {
 import { authService } from '../../services/authService';
 import {
   auditService,
+  auditEntryDate,
+  auditEntryTime,
   formatAuditActionLabel,
   formatAuditDateOnly,
   formatAuditTimeOnly,
@@ -100,6 +104,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
     const unsubAuth = authService.subscribe(() => {
       setUsersList(authService.getUsers());
     });
+    auditService.loadRecent();
     const unsubAudit = auditService.subscribe(() => {
       setAuditLogs(auditService.getLogs());
     });
@@ -360,61 +365,26 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
   });
 
   return (
-    <div className="space-y-6 pb-16 max-w-full overflow-hidden text-slate-900 font-sans">
-      {/* Top Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-gradient-to-r from-slate-900 via-sky-950 to-slate-900 p-4 sm:p-6 rounded-2xl sm:rounded-3xl text-white shadow-xl">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-sky-500/20 border border-sky-400/30 flex items-center justify-center text-sky-400 shrink-0">
-            <Settings className="w-5 h-5 sm:w-6 sm:h-6" />
-          </div>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-black tracking-tight">
-              Enterprise System Administration
-            </h1>
-            <p className="text-[11px] sm:text-xs text-sky-200/80 mt-0.5">
-              Manage DFR system accounts, audit trails, and Selsoft ERP integration parameters
-            </p>
-          </div>
-        </div>
-
-        {/* Tab Switcher Pills */}
-        <div className="flex items-center gap-1.5 bg-slate-800/80 p-1.5 rounded-2xl border border-slate-700/80 shrink-0">
+    <div className="space-y-6 max-w-full overflow-hidden text-slate-900 font-sans">
+      <PageHeader title="Admin Settings" />
+      <div className="flex gap-1 rounded-xl bg-slate-200/70 p-1 sm:w-fit">
+        {(
+          [
+            ['users', 'Users', Users],
+            ['audit', 'Activity', History],
+            ['sync', 'ERP sync', Sliders],
+          ] as const
+        ).map(([id, label, Icon]) => (
           <button
-            onClick={() => setActiveTab('users')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
-              activeTab === 'users'
-                ? 'bg-sky-500 text-white shadow-md'
-                : 'text-slate-400 hover:text-slate-200'
+            key={id}
+            onClick={() => setActiveTab(id)}
+            className={`flex min-h-[40px] flex-1 whitespace-nowrap items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition ${
+              activeTab === id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
             }`}
           >
-            <Users className="w-3.5 h-3.5" />
-            <span>Users & Access</span>
+            <Icon className="h-4 w-4" /> {label}
           </button>
-
-          <button
-            onClick={() => setActiveTab('audit')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
-              activeTab === 'audit'
-                ? 'bg-sky-500 text-white shadow-md'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <History className="w-3.5 h-3.5" />
-            <span>Activity / Audit Logs</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('sync')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
-              activeTab === 'sync'
-                ? 'bg-sky-500 text-white shadow-md'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Sliders className="w-3.5 h-3.5" />
-            <span>ERP Sync</span>
-          </button>
-        </div>
+        ))}
       </div>
 
       {/* TAB 1: USER MANAGEMENT */}
@@ -433,7 +403,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
 
             <button
               onClick={handleOpenCreateUser}
-              className="px-4 py-2 bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white font-bold text-xs rounded-xl shadow transition flex items-center gap-1.5 self-start sm:self-auto min-h-[40px]"
+              className="px-4 py-2 bg-sky-700 hover:bg-sky-800 text-white font-bold text-xs rounded-xl shadow transition flex items-center gap-1.5 self-start sm:self-auto min-h-[40px]"
             >
               <UserPlus className="w-4 h-4" />
               <span>Create New User</span>
@@ -441,9 +411,9 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
           </div>
 
           {/* Users Table */}
-          <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl shadow-sm overflow-hidden">
+          <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-2xl shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs min-w-[700px] border-collapse">
+              <DataTable className="w-full text-left text-xs min-w-[700px] border-collapse">
                 <thead className="bg-slate-100/80 text-slate-600 uppercase tracking-wider font-extrabold text-[11px] border-b border-slate-200">
                   <tr>
                     <th className="py-3.5 px-5">User / Full Name</th>
@@ -465,7 +435,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                           </div>
                           <div>
                             <span className="font-extrabold text-slate-900 block">{u.full_name}</span>
-                            <span className="text-[10px] text-slate-400 font-mono">{u.id}</span>
+                            <span className="text-[11px] text-slate-400 font-mono">{u.id}</span>
                           </div>
                         </div>
                       </td>
@@ -475,14 +445,14 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                       </td>
 
                       <td className="py-3.5 px-4">
-                        <span className="px-2 py-0.5 rounded-lg text-[10px] font-extrabold bg-slate-100 text-slate-700 border border-slate-200">
+                        <span className="px-2 py-0.5 rounded-lg text-[11px] font-extrabold bg-slate-100 text-slate-700 border border-slate-200">
                           {u.department}
                         </span>
                       </td>
 
                       <td className="py-3.5 px-4">
                         <span
-                          className={`px-2 py-0.5 rounded-lg text-[10px] font-black uppercase ${
+                          className={`px-2 py-0.5 rounded-lg text-[11px] font-black uppercase ${
                             u.role === 'ADMIN'
                               ? 'bg-red-50 text-red-700 border border-red-200'
                               : u.role === 'MD'
@@ -510,7 +480,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                         <button
                           disabled={u.role === 'ADMIN'}
                           onClick={() => handleToggleUserStatus(u)}
-                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border transition ${
+                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border transition ${
                             u.active
                               ? 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100'
                               : 'bg-slate-100 text-slate-500 border-slate-300 hover:bg-slate-200'
@@ -541,7 +511,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </DataTable>
             </div>
           </div>
         </div>
@@ -693,7 +663,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
           </div>
 
           {/* Audit Logs Table */}
-          <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl shadow-sm overflow-hidden">
+          <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-2xl shadow-sm overflow-hidden">
             <div className="px-5 py-3 border-b border-slate-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-extrabold text-slate-800 flex items-center gap-2">
                 <History className="w-4 h-4 text-sky-600" />
@@ -705,7 +675,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs min-w-[1000px] border-collapse">
+              <DataTable className="w-full text-left text-xs min-w-[1000px] border-collapse">
                 <thead className="bg-slate-100/80 text-slate-600 uppercase tracking-wider font-extrabold text-[11px] border-b border-slate-200 select-none">
                   <tr>
                     <th className="py-3.5 px-4">Date & Time / ID</th>
@@ -781,15 +751,15 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                         >
                           {/* Col 1: Date & Time / ID */}
                           <td className="py-3 px-4 whitespace-nowrap">
-                            <span className="font-mono text-slate-400 text-[10px] block">#{log.id}</span>
+                            <span className="font-mono text-slate-400 text-[11px] block">#{log.id}</span>
                             <span
                               className="font-mono font-bold text-slate-900 text-xs block"
-                              title={formatAuditDateTimeDisplay(log.timestamp)}
+                              title={log.precision ? undefined : formatAuditDateTimeDisplay(log.timestamp)}
                             >
-                              {formatAuditTimeOnly(log.timestamp || log.time)}
+                              {auditEntryTime(log)}
                             </span>
-                            <span className="text-[10px] text-slate-500 block">
-                              {formatAuditDateOnly(log.timestamp || log.date)}
+                            <span className="text-[11px] text-slate-500 block">
+                              {auditEntryDate(log)}
                             </span>
                           </td>
 
@@ -802,7 +772,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                                   <ExternalLink className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity text-sky-600 shrink-0" />
                                 </span>
                                 {log.bill_no && (
-                                  <span className="text-[10px] text-slate-500 font-mono block">
+                                  <span className="text-[11px] text-slate-500 font-mono block">
                                     Inv: {log.bill_no}
                                   </span>
                                 )}
@@ -820,7 +790,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                           {/* Col 3: User */}
                           <td className="py-3 px-4">
                             <span className="font-bold text-slate-900 block">{log.user_name}</span>
-                            <span className="text-[10px] text-slate-400 font-medium block">
+                            <span className="text-[11px] text-slate-400 font-medium block">
                               {log.user_role}
                             </span>
                           </td>
@@ -828,7 +798,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                           {/* Col 4: Action */}
                           <td className="py-3 px-3 whitespace-nowrap">
                             <span
-                              className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider border ${getActionBadgeClass()}`}
+                              className={`px-2 py-0.5 rounded-md text-[11px] font-black uppercase tracking-wider border ${getActionBadgeClass()}`}
                             >
                               {actionLabel}
                             </span>
@@ -868,7 +838,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                           {/* Col 7: Source */}
                           <td className="py-3 px-3 text-center whitespace-nowrap">
                             <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider border ${
+                              className={`px-2 py-0.5 rounded text-[11px] font-black uppercase tracking-wider border ${
                                 isErp
                                   ? 'bg-purple-50 text-purple-700 border-purple-200'
                                   : 'bg-sky-50 text-sky-700 border-sky-200'
@@ -902,7 +872,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                     })
                   )}
                 </tbody>
-              </table>
+              </DataTable>
             </div>
           </div>
         </div>
@@ -912,7 +882,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
       {activeTab === 'sync' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Status & Controls */}
-          <div className="lg:col-span-7 bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl p-5 sm:p-6 shadow-sm space-y-5">
+          <div className="lg:col-span-7 bg-white border border-slate-200/90 rounded-2xl sm:rounded-2xl p-5 sm:p-6 shadow-sm space-y-5">
             <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
               <div>
                 <h2 className="text-base font-extrabold text-slate-900">
@@ -923,7 +893,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
                 </p>
               </div>
               <span className="px-2.5 py-1 rounded-full text-xs font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-300 flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                <span className="w-2 h-2 rounded-full bg-emerald-500" />
                 Live API Active
               </span>
             </div>
@@ -997,7 +967,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
           </div>
 
           {/* Sync Errors & Info */}
-          <div className="lg:col-span-5 bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl p-5 sm:p-6 shadow-sm space-y-4">
+          <div className="lg:col-span-5 bg-white border border-slate-200/90 rounded-2xl sm:rounded-2xl p-5 sm:p-6 shadow-sm space-y-4">
             <h3 className="text-sm font-extrabold text-slate-900 uppercase tracking-wider flex items-center gap-2 border-b border-slate-100 pb-3">
               <Database className="w-4 h-4 text-sky-600" />
               API Pagination & Deduplication
@@ -1020,7 +990,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
 
       {/* Modal: Create / Edit User */}
       {isUserModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150">
+        <div className="modal-overlay z-50">
           <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-md shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150 text-slate-900">
             <div className="p-4 sm:p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
               <h3 className="text-base font-extrabold text-slate-900">
@@ -1154,7 +1124,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
 
       {/* Modal: Reset Password */}
       {isPasswordModalOpen && passwordTargetUser && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150">
+        <div className="modal-overlay z-50">
           <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-sm shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150 text-slate-900">
             <div className="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
               <h3 className="text-sm font-extrabold text-slate-900">

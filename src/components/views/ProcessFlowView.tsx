@@ -601,18 +601,18 @@ export const ProcessFlowView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5 sm:space-y-6 md:space-y-8 pb-16 max-w-full overflow-x-hidden text-slate-900 font-sans print:p-0 print:space-y-4">
+    <div className="space-y-5 sm:space-y-6 md:space-y-8 max-w-full overflow-x-hidden text-slate-900 font-sans print:p-0 print:space-y-4">
       {/* ========================================================================= */}
       {/* HEADER SECTION: Title, Subtitle, Reference Badge, and Info Box            */}
       {/* ========================================================================= */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl p-4 sm:p-6 lg:p-7 shadow-xs relative overflow-hidden">
+      <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-2xl p-4 sm:p-6 lg:p-7 shadow-xs relative overflow-hidden">
         <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 sm:gap-5">
           {/* Title Area */}
           <div className="space-y-1.5 sm:space-y-2 max-w-2xl min-w-0">
             {/* Green Reference Tag */}
             <div className="flex items-center gap-2">
               <span className="w-5 sm:w-6 h-1 bg-emerald-500 rounded-full inline-block" />
-              <span className="text-[10px] sm:text-[11px] font-black text-emerald-700 uppercase tracking-widest">
+              <span className="text-[11px] sm:text-[11px] font-black text-emerald-700 uppercase tracking-widest">
                 PROCESS REFERENCE
               </span>
             </div>
@@ -632,7 +632,7 @@ export const ProcessFlowView: React.FC = () => {
           {/* Top Right: Cursive Slogan + Print Button + Green Info Card */}
           <div className="flex flex-col sm:flex-row lg:flex-col items-start lg:items-end gap-3 shrink-0">
             <div className="flex items-center gap-3 self-stretch sm:self-auto justify-between lg:justify-end">
-              <span className="italic text-slate-500 font-serif text-xs sm:text-sm tracking-wide hidden md:inline">
+              <span className="italic text-slate-500 text-xs sm:text-sm tracking-wide hidden md:inline">
                 From Request to Payment &ndash; Together for a Stronger JPM
               </span>
 
@@ -663,7 +663,7 @@ export const ProcessFlowView: React.FC = () => {
       {/* ========================================================================= */}
       {/* SECTION 1: MAIN PURCHASE & BILL PROCESS FLOW (01 TO 08)                   */}
       {/* ========================================================================= */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl p-4 sm:p-6 lg:p-7 shadow-xs overflow-hidden">
+      <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-2xl p-4 sm:p-6 lg:p-7 shadow-xs overflow-hidden">
         {/* Responsive Flow Container: Seamless horizontal 8-stage sequence with connecting arrows across Tablet & Desktop */}
         <div className="overflow-x-auto pb-3 pt-3.5 -mx-1 px-1">
           <div className="grid grid-cols-8 gap-2.5 sm:gap-3 lg:gap-3.5 xl:gap-4 min-w-[880px] xl:min-w-0">
@@ -720,7 +720,7 @@ export const ProcessFlowView: React.FC = () => {
                 <div className="w-full bg-white/95 border border-emerald-100 text-slate-700 text-[11px] font-bold rounded-xl py-2 px-2 mt-auto shadow-2xs leading-snug">
                   Prepared &amp; Issued
                   <br />
-                  <span className="text-emerald-800 font-extrabold text-[10px]">
+                  <span className="text-emerald-800 font-extrabold text-[11px]">
                     (Approved by IAD &amp; AO)
                   </span>
                 </div>
@@ -751,7 +751,7 @@ export const ProcessFlowView: React.FC = () => {
                 <div className="w-full bg-white/95 border border-amber-100 text-slate-700 text-[11px] font-bold rounded-xl py-2 px-2 mt-auto shadow-2xs leading-snug">
                   Prepared &amp; Issued
                   <br />
-                  <span className="text-amber-800 font-extrabold text-[10px]">
+                  <span className="text-amber-800 font-extrabold text-[11px]">
                     (Approved by IAD &amp; AO)
                   </span>
                 </div>
@@ -915,7 +915,7 @@ export const ProcessFlowView: React.FC = () => {
       {/* ========================================================================= */}
       {/* SECTION 2: BILL PASSING APPROVAL FLOW (IAD -> AO -> JMD -> ACCOUNTS -> FILING) */}
       {/* ========================================================================= */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl p-4 sm:p-6 lg:p-7 shadow-xs space-y-4 sm:space-y-5 overflow-hidden">
+      <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-2xl p-4 sm:p-6 lg:p-7 shadow-xs space-y-4 sm:space-y-5 overflow-hidden">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2">
             <span className="w-1.5 h-4 bg-emerald-500 rounded-full inline-block" />
@@ -923,7 +923,7 @@ export const ProcessFlowView: React.FC = () => {
               Bill Passing Approval Flow
             </h2>
           </div>
-          <span className="italic text-slate-500 font-serif text-xs sm:text-sm tracking-wide">
+          <span className="italic text-slate-500 text-xs sm:text-sm tracking-wide">
             &ldquo;Every approval moves us forward&rdquo;
           </span>
         </div>
@@ -937,7 +937,7 @@ export const ProcessFlowView: React.FC = () => {
                 <IadAvatar />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] font-black text-sky-700 font-mono bg-sky-100 px-1.5 py-0.5 rounded-md">01</span>
+                    <span className="text-[11px] font-black text-sky-700 font-mono bg-sky-100 px-1.5 py-0.5 rounded-md">01</span>
                     <h3 className="font-black text-slate-900 text-sm sm:text-base tracking-tight">IAD</h3>
                   </div>
                   <p className="text-xs text-slate-600 font-semibold leading-snug mt-1">
@@ -960,7 +960,7 @@ export const ProcessFlowView: React.FC = () => {
                 <AoAvatar />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] font-black text-emerald-700 font-mono bg-emerald-100 px-1.5 py-0.5 rounded-md">02</span>
+                    <span className="text-[11px] font-black text-emerald-700 font-mono bg-emerald-100 px-1.5 py-0.5 rounded-md">02</span>
                     <h3 className="font-black text-slate-900 text-sm sm:text-base tracking-tight">AO</h3>
                   </div>
                   <p className="text-xs text-slate-600 font-semibold leading-snug mt-1">
@@ -983,7 +983,7 @@ export const ProcessFlowView: React.FC = () => {
                 <JmdAvatar />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] font-black text-amber-700 font-mono bg-amber-100 px-1.5 py-0.5 rounded-md">03</span>
+                    <span className="text-[11px] font-black text-amber-700 font-mono bg-amber-100 px-1.5 py-0.5 rounded-md">03</span>
                     <h3 className="font-black text-slate-900 text-sm sm:text-base tracking-tight">JMD</h3>
                   </div>
                   <p className="text-xs text-slate-600 font-semibold leading-snug mt-1">
@@ -1006,7 +1006,7 @@ export const ProcessFlowView: React.FC = () => {
                 <AccountsAvatar />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] font-black text-purple-700 font-mono bg-purple-100 px-1.5 py-0.5 rounded-md">04</span>
+                    <span className="text-[11px] font-black text-purple-700 font-mono bg-purple-100 px-1.5 py-0.5 rounded-md">04</span>
                     <h3 className="font-black text-slate-900 text-sm sm:text-base tracking-tight">ACCOUNTS</h3>
                   </div>
                   <p className="text-xs text-slate-600 font-semibold leading-snug mt-1">
@@ -1029,7 +1029,7 @@ export const ProcessFlowView: React.FC = () => {
                 <FilingAvatar />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] font-black text-indigo-700 font-mono bg-indigo-100 px-1.5 py-0.5 rounded-md">05</span>
+                    <span className="text-[11px] font-black text-indigo-700 font-mono bg-indigo-100 px-1.5 py-0.5 rounded-md">05</span>
                     <h3 className="font-black text-slate-900 text-sm sm:text-base tracking-tight">FILING</h3>
                   </div>
                   <p className="text-xs text-slate-600 font-semibold leading-snug mt-1">
@@ -1050,7 +1050,7 @@ export const ProcessFlowView: React.FC = () => {
       {/* ========================================================================= */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5 md:gap-6 items-stretch">
         {/* Left Column: Key Points Card */}
-        <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl p-4 sm:p-6 lg:p-7 shadow-xs flex flex-col justify-between space-y-4">
+        <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-2xl p-4 sm:p-6 lg:p-7 shadow-xs flex flex-col justify-between space-y-4">
           <div>
             <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3">
               <div className="w-8 h-8 rounded-full bg-sky-600 text-white flex items-center justify-center shadow-xs">
@@ -1104,7 +1104,7 @@ export const ProcessFlowView: React.FC = () => {
         </div>
 
         {/* Right Column: Process at a Glance Card */}
-        <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl p-4 sm:p-6 lg:p-7 shadow-xs flex flex-col justify-between space-y-4">
+        <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-2xl p-4 sm:p-6 lg:p-7 shadow-xs flex flex-col justify-between space-y-4">
           <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3">
             <div className="w-8 h-8 rounded-xl bg-emerald-500 text-white flex items-center justify-center shadow-xs">
               <Layers className="w-4 h-4" />
@@ -1189,7 +1189,7 @@ export const ProcessFlowView: React.FC = () => {
             <polygon points="10,24 25,6 40,24" />
             <polygon points="30,24 45,10 58,24" />
           </svg>
-          <span className="italic text-slate-500 font-serif">*Better Process Stronger Tomorrow*</span>
+          <span className="italic text-slate-500">*Better Process Stronger Tomorrow*</span>
         </div>
       </div>
     </div>

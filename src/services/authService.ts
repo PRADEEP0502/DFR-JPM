@@ -130,6 +130,7 @@ class AuthService {
   private listeners: Array<() => void> = [];
 
   constructor() {
+    auditService.setFetcher((path, init) => this.apiFetch(path, init));
     this.loadUsers();
     this.restoreSession();
   }

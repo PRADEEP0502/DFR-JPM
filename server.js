@@ -54,6 +54,7 @@ const MIME_TYPES = {
   '.gif': 'image/gif',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json',
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
   '.ttf': 'font/ttf',
@@ -105,7 +106,8 @@ const AuditLogSchema = new mongoose.Schema({
   user_role: { type: String, default: 'SYSTEM' },
   action: { type: String, required: true },
   details: { type: String, required: true },
-  header_id: { type: Number, default: null },
+  header_id: { type: Number, default: null, index: true },
+  meta: { type: mongoose.Schema.Types.Mixed, default: null },
   timestamp: { type: String, default: () => new Date().toISOString() },
 });
 
@@ -133,6 +135,32 @@ const HistoricalBillSchema = new mongoose.Schema({
   updated_at: { type: String, default: () => new Date().toISOString() },
 });
 
+// Shared DFR state for a bill (everything that is not ERP data)
+const BillStateSchema = new mongoose.Schema({
+  header_id: { type: Number, required: true, unique: true, index: true },
+  // Manual handover. Applies only while the ERP stage is still `erp_stage`;
+  // once the bill moves on in the ERP, the ERP stage takes over again.
+  holder_id: { type: String, default: null },
+  stage: { type: String, default: null },
+  erp_stage: { type: String, default: null },
+  label_ids: { type: [String], default: [] },
+  paid: { type: Boolean, default: false },
+  paid_at: { type: String, default: null },
+  paid_by: { type: String, default: null },
+  alert_ack_by: { type: String, default: null },
+  alert_ack_at: { type: String, default: null },
+  updated_at: { type: String, default: () => new Date().toISOString() },
+});
+
+const LabelSchema = new mongoose.Schema({
+  id: { type: String, required: true, unique: true },
+  name: { type: String, required: true, trim: true },
+  color: { type: String, required: true },
+  description: { type: String, default: '' },
+});
+
+const BillState = mongoose.model('BillState', BillStateSchema);
+const Label = mongoose.model('Label', LabelSchema);
 const User = mongoose.model('User', UserSchema);
 const CategoryMapping = mongoose.model('CategoryMapping', CategoryMappingSchema);
 const HolderHistory = mongoose.model('HolderHistory', HolderHistorySchema);
@@ -167,6 +195,24 @@ const DEFAULT_CATEGORY_MAPPINGS = [
   { id: 'map-7', category: 'CLEANING PURPOSE', holder_id: 'user-003', holder_name: 'KRITHIKA', is_active: true },
   { id: 'map-8', category: 'SERVICE', holder_id: 'user-002', holder_name: 'JAYASURIYA', is_active: true },
 ];
+
+const DEFAULT_LABELS = [
+  { id: 'lbl-1', name: 'High Priority', color: '#ef4444', description: 'Urgent management attention required' },
+  { id: 'lbl-2', name: 'Price Discrepancy', color: '#f59e0b', description: 'Variance found between PO and Invoice' },
+  { id: 'lbl-3', name: 'QC Issue', color: '#8b5cf6', description: 'Pending lab testing or quality approval' },
+  { id: 'lbl-4', name: 'Credit Note Pending', color: '#ec4899', description: 'Awaiting supplier credit adjustment' },
+  { id: 'lbl-5', name: 'Regular Yarn', color: '#0284c7', description: 'Standard production raw material' },
+  { id: 'lbl-6', name: 'GST Review', color: '#10b981', description: 'Tax rate or E-way bill validation' },
+];
+
+const STAGES = ['BILL_INWARD', 'IAD', 'AO', 'JMD', 'ACCOUNTS', 'TALLY', 'FILING'];
+
+// Time-ordered numeric id. Avoids the "read last id + 1" race between concurrent users.
+let lastEventId = 0;
+function nextEventId() {
+  lastEventId = Math.max(lastEventId + 1, Date.now() * 1000 + crypto.randomInt(1000));
+  return lastEventId;
+}
 
 function generatePassword() {
   return crypto.randomBytes(12).toString('base64url');
@@ -234,6 +280,9 @@ async function initializeDatabase() {
       console.log('Seeding default Category -> Holder routing mappings...');
       await CategoryMapping.insertMany(DEFAULT_CATEGORY_MAPPINGS);
       console.log('✅ Default Category mappings seeded successfully!');
+    }
+    if ((await Label.countDocuments()) === 0) {
+      await Label.insertMany(DEFAULT_LABELS);
     }
     seeded = true;
   } catch (err) {
@@ -390,7 +439,7 @@ export async function handleRequest(req, res) {
   if (origin && ALLOWED_ORIGINS.includes(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
   }
 
@@ -441,7 +490,9 @@ export async function handleRequest(req, res) {
         headers: { Accept: 'application/json' },
         signal: AbortSignal.timeout(25000),
       });
-      res.writeHead(upstreamRes.status, { 'Content-Type': 'application/json' });
+      // An ERP-side 401/403 must not look like an expired DFR session to the browser
+      const status = upstreamRes.status === 401 || upstreamRes.status === 403 ? 502 : upstreamRes.status;
+      res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(Buffer.from(await upstreamRes.arrayBuffer()));
     } catch (err) {
       console.error('ERP Proxy Error:', err);
@@ -621,6 +672,138 @@ export async function handleRequest(req, res) {
     return;
   }
 
+  // 6b. Shared state: everything users change inside DFR, so every device sees the same data
+  if (reqUrl.pathname === '/api/state' && req.method === 'GET') {
+    try {
+      const [billStates, labels, mappings, tally] = await Promise.all([
+        BillState.find({}, '-_id -__v').lean(),
+        Label.find({}, '-_id -__v').lean(),
+        CategoryMapping.find({}, '-_id -__v').lean(),
+        HistoricalBill.find(
+          {},
+          '-_id header_id tally_exported_date filing_status filing_date filed_by filed_by_name'
+        ).lean(),
+      ]);
+      sendJson(res, 200, { success: true, billStates, labels, mappings, tally });
+    } catch (err) {
+      console.error('State error:', err);
+      sendJson(res, 500, { success: false, error: 'Server error' });
+    }
+    return;
+  }
+
+  // 6c. Per-bill actions: /api/bills/:headerId/(handover|labels|payment|ack|logs)
+  const billMatch = reqUrl.pathname.match(/^\/api\/bills\/(\d+)\/(handover|labels|payment|ack|logs)$/);
+  if (billMatch) {
+    const headerId = Number(billMatch[1]);
+    const action = billMatch[2];
+    try {
+      if (action === 'logs' && req.method === 'GET') {
+        const logs = await AuditLog.find({ header_id: headerId }, '-_id -__v').sort({ id: -1 }).limit(200).lean();
+        return sendJson(res, 200, { success: true, logs });
+      }
+      if (req.method !== 'POST' || action === 'logs') {
+        return sendJson(res, 405, { success: false, error: 'Method not allowed' });
+      }
+      const body = await parseRequestBody(req);
+      const now = new Date().toISOString();
+      const save = update =>
+        BillState.findOneAndUpdate({ header_id: headerId }, update, { upsert: true, new: true }).lean();
+
+      if (action === 'handover') {
+        const { to_holder_id, to_stage, erp_stage } = body;
+        if (!STAGES.includes(to_stage) || !STAGES.includes(erp_stage)) {
+          return sendJson(res, 400, { success: false, error: 'Invalid stage' });
+        }
+        const holder = await User.findOne({ id: String(to_holder_id || ''), active: true });
+        if (!holder) return sendJson(res, 400, { success: false, error: 'Selected holder is not an active user' });
+        const doc = await save({ $set: { holder_id: holder.id, stage: to_stage, erp_stage, updated_at: now } });
+        await HolderHistory.create({
+          id: nextEventId(),
+          header_id: headerId,
+          from_holder_id: body.from_holder_id ? String(body.from_holder_id) : null,
+          to_holder_id: holder.id,
+          from_stage: STAGES.includes(body.from_stage) ? body.from_stage : null,
+          to_stage,
+          changed_by: authUser.id,
+          source: 'Manual Handover',
+          note: String(body.note || '').slice(0, 1000),
+          changed_at: now,
+        });
+        return sendJson(res, 200, { success: true, state: doc });
+      }
+
+      if (action === 'labels') {
+        const labelId = String(body.label_id || '');
+        if (body.attached && !(await Label.exists({ id: labelId }))) {
+          return sendJson(res, 400, { success: false, error: 'Label not found' });
+        }
+        const doc = await save({
+          [body.attached ? '$addToSet' : '$pull']: { label_ids: labelId },
+          $set: { updated_at: now },
+        });
+        return sendJson(res, 200, { success: true, state: doc });
+      }
+
+      if (action === 'payment') {
+        if (!isTallyUser(authUser)) return sendJson(res, 403, { success: false, error: 'Access Denied' });
+        const doc = await save({ $set: { paid: true, paid_at: now, paid_by: authUser.id, updated_at: now } });
+        return sendJson(res, 200, { success: true, state: doc });
+      }
+
+      const doc = await save({ $set: { alert_ack_by: authUser.id, alert_ack_at: now, updated_at: now } });
+      return sendJson(res, 200, { success: true, state: doc });
+    } catch (err) {
+      console.error('Bill action error:', err);
+      return sendJson(res, 500, { success: false, error: 'Server error' });
+    }
+  }
+
+  // 6d. Labels and category mappings: create or update (POST), delete (DELETE /:id)
+  const cfgMatch = reqUrl.pathname.match(/^\/api\/(labels|category-mappings)(?:\/([A-Za-z0-9_-]+))?$/);
+  if (cfgMatch && (req.method === 'POST' || req.method === 'DELETE')) {
+    const isLabel = cfgMatch[1] === 'labels';
+    const Model = isLabel ? Label : CategoryMapping;
+    try {
+      if (req.method === 'DELETE') {
+        if (!cfgMatch[2]) return sendJson(res, 400, { success: false, error: 'Missing id' });
+        await Model.deleteOne({ id: cfgMatch[2] });
+        if (isLabel) await BillState.updateMany({ label_ids: cfgMatch[2] }, { $pull: { label_ids: cfgMatch[2] } });
+        return sendJson(res, 200, { success: true });
+      }
+      const body = await parseRequestBody(req);
+      const id = String(body.id || '');
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return sendJson(res, 400, { success: false, error: 'Invalid id' });
+      let fields;
+      if (isLabel) {
+        fields = {
+          name: String(body.name || '').trim().slice(0, 60),
+          color: String(body.color || ''),
+          description: String(body.description || '').slice(0, 300),
+        };
+        if (!fields.name || !/^#[0-9a-fA-F]{6}$/.test(fields.color)) {
+          return sendJson(res, 400, { success: false, error: 'Label name and color are required' });
+        }
+      } else {
+        const holder = await User.findOne({ id: String(body.holder_id || '') });
+        const category = String(body.category || '').trim().toUpperCase().slice(0, 100);
+        if (!holder || !category) return sendJson(res, 400, { success: false, error: 'Category and holder are required' });
+        fields = {
+          category,
+          holder_id: holder.id,
+          holder_name: holder.full_name,
+          is_active: body.is_active !== false,
+          updated_at: new Date().toISOString(),
+        };
+      }
+      await Model.updateOne({ id }, { $set: fields }, { upsert: true });
+      return sendJson(res, 200, { success: true });
+    } catch (err) {
+      console.error('Config error:', err);
+      return sendJson(res, 500, { success: false, error: 'Server error' });
+    }
+  }
+
   // 7. Audit Logs: /api/audit-logs (read: executives only; write: attributed to the session user)
   if (reqUrl.pathname === '/api/audit-logs' && req.method === 'GET') {
     if (!isExec(authUser)) {
@@ -643,9 +826,10 @@ export async function handleRequest(req, res) {
       if (typeof logData.action !== 'string' || typeof logData.details !== 'string') {
         return sendJson(res, 400, { success: false, error: 'action and details are required' });
       }
-      const last = await AuditLog.findOne({}).sort({ id: -1 });
+      const metaJson = logData.meta && typeof logData.meta === 'object' ? JSON.stringify(logData.meta) : '';
       const newLog = new AuditLog({
-        id: (last ? last.id : 0) + 1,
+        id: nextEventId(),
+        meta: metaJson && metaJson.length <= 4000 ? JSON.parse(metaJson) : null,
         user_id: authUser.id,
         user_name: authUser.full_name,
         user_role: authUser.role,
@@ -694,77 +878,47 @@ export async function handleRequest(req, res) {
     try {
       const { bills: incomingBills } = await parseRequestBody(req);
       if (Array.isArray(incomingBills) && incomingBills.length > 0) {
+        const ops = [];
+        const now = new Date().toISOString();
         for (const inc of incomingBills) {
-          if (!inc.header_id) continue;
-
-          const isExported =
-            (inc.tally_status || '').toUpperCase() === 'EXPORTED' ||
-            (inc.tally_status || '').toUpperCase() === 'POSTED' ||
+          if (!inc || !Number.isFinite(inc.header_id)) continue;
+          const exported =
+            ['EXPORTED', 'POSTED'].includes(String(inc.tally_status || '').toUpperCase()) ||
             Boolean(inc.tally_exported_date);
 
-          const existing = await HistoricalBill.findOne({ header_id: inc.header_id });
-
-          if (existing) {
-            // Merge & preserve tally export date
-            existing.br_no = inc.br_no || existing.br_no;
-            existing.br_date = inc.br_date || existing.br_date;
-            existing.category = inc.category || existing.category;
-            existing.supplier = inc.supplier || existing.supplier;
-            existing.bill_no = inc.bill_no || existing.bill_no;
-            existing.bill_date = inc.bill_date || existing.bill_date;
-            existing.amount = inc.amount !== undefined ? inc.amount : existing.amount;
-            existing.bill_status = inc.bill_status || existing.bill_status;
-            existing.last_modified_datetime = inc.last_modified_datetime || existing.last_modified_datetime;
-            existing.updated_at = new Date().toISOString();
-
-            if (isExported || existing.tally_status === 'EXPORTED') {
-              existing.tally_status = 'EXPORTED';
-              if (!existing.tally_exported_date && inc.tally_exported_date) {
-                existing.tally_exported_date = inc.tally_exported_date;
-              }
-            }
-            if (inc.filing_status === 'FILED') {
-              existing.filing_status = 'FILED';
-              existing.filing_date = inc.filing_date || existing.filing_date;
-              existing.filed_by = inc.filed_by || existing.filed_by;
-              existing.filed_by_name = inc.filed_by_name || existing.filed_by_name;
-            }
-            await existing.save();
-          } else if (isExported) {
-            // New exported bill to permanently store
-            await HistoricalBill.create({
-              header_id: inc.header_id,
-              br_no: inc.br_no,
-              br_date: inc.br_date,
-              category: inc.category || 'GENERAL',
-              supplier: inc.supplier || '',
-              bill_no: inc.bill_no || '—',
-              bill_date: inc.bill_date || '',
-              amount: inc.amount || 0,
-              approval_status: inc.approval_status || 'Approved',
-              next_approver: inc.next_approver || 'Accounts',
-              rejected_by: inc.rejected_by || '',
-              rejection_reason: inc.rejection_reason || '',
-              tally_status: 'EXPORTED',
-              bill_status: inc.bill_status || 'OPEN',
-              tally_exported_date: inc.tally_exported_date || new Date().toISOString(),
-              filing_status: inc.filing_status || 'PENDING',
-              filing_date: inc.filing_date || null,
-              filed_by: inc.filed_by || null,
-              filed_by_name: inc.filed_by_name || null,
-              last_modified_datetime: inc.last_modified_datetime || new Date().toISOString(),
-              updated_at: new Date().toISOString(),
-            });
+          const set = { updated_at: now };
+          for (const k of ['br_no', 'br_date', 'category', 'supplier', 'bill_no', 'bill_date', 'bill_status', 'last_modified_datetime']) {
+            if (inc[k]) set[k] = String(inc[k]);
           }
+          if (Number.isFinite(inc.amount)) set.amount = inc.amount;
+
+          if (!exported) {
+            // Only refreshes a bill that is already stored
+            ops.push({ updateOne: { filter: { header_id: inc.header_id }, update: { $set: set } } });
+            continue;
+          }
+          set.tally_status = 'EXPORTED';
+          const insert = {
+            approval_status: inc.approval_status || 'Approved',
+            next_approver: inc.next_approver || 'Accounts',
+            tally_exported_date: inc.tally_exported_date || now,
+            // Filing is changed only by the mark-filed / revoke-filing routes, never by a sync:
+            // a browser with old data must not undo another user's filing.
+            filing_status: 'PENDING',
+          };
+          if (!set.br_no) insert.br_no = `BR-${inc.header_id}`;
+          if (!set.br_date) insert.br_date = now;
+          ops.push({
+            updateOne: { filter: { header_id: inc.header_id }, update: { $set: set, $setOnInsert: insert }, upsert: true },
+          });
         }
+        if (ops.length) await HistoricalBill.bulkWrite(ops, { ordered: false });
       }
 
-      const allSaved = await HistoricalBill.find({}).sort({ header_id: -1 });
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: true, count: allSaved.length, bills: allSaved }));
+      sendJson(res, 200, { success: true });
     } catch (err) {
-      res.writeHead(500, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: false, error: 'Server error' }));
+      console.error('Tally merge error:', err);
+      sendJson(res, 500, { success: false, error: 'Server error' });
     }
     return;
   }
@@ -860,7 +1014,39 @@ export async function handleRequest(req, res) {
     return;
   }
 
-  // 11. Static File Serving from dist/
+  // 12. Revoke filing: POST /api/filing/revoke-filing
+  if (reqUrl.pathname === '/api/filing/revoke-filing' && req.method === 'POST') {
+    if (!checkTallyAuth(req, res)) return;
+    try {
+      const { header_id } = await parseRequestBody(req);
+      const doc = await HistoricalBill.findOneAndUpdate(
+        { header_id: Number(header_id) },
+        {
+          $set: {
+            filing_status: 'PENDING',
+            filing_date: null,
+            filed_by: null,
+            filed_by_name: null,
+            updated_at: new Date().toISOString(),
+          },
+        },
+        { new: true }
+      );
+      if (!doc) return sendJson(res, 404, { success: false, error: 'Bill not found in filing records' });
+      return sendJson(res, 200, { success: true, bill: doc });
+    } catch (err) {
+      console.error('Revoke filing error:', err);
+      return sendJson(res, 500, { success: false, error: 'Server error' });
+    }
+  }
+
+  // Unknown API route: never fall through to index.html
+  if (isApi) {
+    sendJson(res, 404, { success: false, error: 'Not found' });
+    return;
+  }
+
+  // 13. Static File Serving from dist/
   let filePath;
   try {
     filePath = path.join(DIST_DIR, decodeURIComponent(reqUrl.pathname));

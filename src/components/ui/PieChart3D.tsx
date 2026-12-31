@@ -176,7 +176,7 @@ export const PieChart3D: React.FC<PieChart3DProps> = ({ data, totalBills, onSlic
             x={cx}
             y={cy + 14}
             textAnchor="middle"
-            className="text-[9px] font-extrabold uppercase fill-slate-400 tracking-wider"
+            className="text-[11px] font-extrabold uppercase fill-slate-400 tracking-wider"
           >
             Active Bills
           </text>

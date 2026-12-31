@@ -1,3 +1,4 @@
+import { PageHeader } from '../ui/PageHeader';
 import React, { useState } from 'react';
 import { Tags, Plus, Trash2, Edit2, Tag, FileSpreadsheet, ChevronRight } from 'lucide-react';
 import { DfrLabel, BillRegisterItem } from '../../types/dfr';
@@ -75,27 +76,16 @@ export const LabelsManagerView: React.FC<LabelsManagerViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 pb-16 max-w-full overflow-hidden">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
-            <Tags className="w-5 h-5 sm:w-6 sm:h-6 text-sky-600" />
-            Labels & Tags Manager
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Create, manage, and click any tag to instantly view and filter matching bills in the Bill Register
-          </p>
-        </div>
-
-        <button
-          onClick={handleStartCreate}
-          className="w-full sm:w-auto px-4 py-2.5 bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white font-bold text-xs rounded-xl shadow-md shadow-sky-500/20 transition flex items-center justify-center gap-2 min-h-[44px] touch-manipulation cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          Create New Label
-        </button>
-      </div>
+    <div className="space-y-6 max-w-full overflow-hidden">
+      <PageHeader
+        title="Labels Manager"
+        subtitle="Tap a label to see its bills."
+        actions={
+          <button onClick={handleStartCreate} className="btn-primary w-full sm:w-auto">
+            <Plus className="h-4 w-4" /> New label
+          </button>
+        }
+      />
 
       {/* Label Creation / Edit Form Modal */}
       {isCreating && (

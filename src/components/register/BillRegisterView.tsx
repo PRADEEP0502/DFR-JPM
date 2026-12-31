@@ -15,6 +15,11 @@ import {
   AlertOctagon,
   ChevronRight,
 } from 'lucide-react';
+import { PageHeader } from '../ui/PageHeader';
+import { DataTable } from '../ui/DataTable';
+import { BillCardList, isRejected } from '../ui/BillCard';
+import { useIsMobile } from '../ui/useIsMobile';
+import { formatLakh } from '../ui/BarList';
 import {
   BillRegisterItem,
   DfrUser,
@@ -92,6 +97,9 @@ export const BillRegisterView: React.FC<BillRegisterViewProps> = ({
   initialBandFilter,
   filterNonce,
 }) => {
+  const isMobile = useIsMobile();
+  const [filtersOpen, setFiltersOpen] = useState(false);
+
   // Filter States
   const [holderFilter, setHolderFilter] = useState<string>(initialHolderFilter || 'ALL');
   const [stageFilter, setStageFilter] = useState<string>(initialStageFilter || 'ALL');
@@ -254,6 +262,10 @@ export const BillRegisterView: React.FC<BillRegisterViewProps> = ({
     selectedLabelId !== 'ALL' ||
     datePreset !== 'ALL';
 
+  const fieldFilterCount = [holderFilter, stageFilter, bandFilter, statusFilter, categoryFilter, selectedLabelId].filter(
+    v => v !== 'ALL'
+  ).length;
+
   const filteredBills = useMemo(() => {
     return bills.filter(b => {
       // 0. Exclude all deleted / cancelled bills
@@ -372,7 +384,7 @@ export const BillRegisterView: React.FC<BillRegisterViewProps> = ({
     NORMAL: 'bg-emerald-50 text-emerald-700 border-emerald-300 font-bold',
     'A-3': 'bg-yellow-50 text-yellow-800 border-yellow-300 font-bold',
     'A-5': 'bg-amber-50 text-amber-800 border-amber-300 font-extrabold',
-    'A-10': 'bg-red-50 text-red-700 border-red-300 font-black animate-pulse',
+    'A-10': 'bg-red-50 text-red-700 border-red-300 font-black',
   };
 
   const stageBadgeColors: Record<ProcessStage, string> = {
@@ -386,68 +398,30 @@ export const BillRegisterView: React.FC<BillRegisterViewProps> = ({
   };
 
   return (
-    <div className="space-y-5 pb-16">
-      {/* Top Header Title & Metrics Strip */}
-      <div className="bg-slate-900 border border-slate-800/90 rounded-2xl sm:rounded-3xl p-5 sm:p-6 text-white shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-        <div className="min-w-0">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-400 shrink-0 shadow-xs">
-              <FileSpreadsheet className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl font-black tracking-tight truncate">Master Bill Register</h1>
-              <p className="text-xs text-slate-400 mt-0.5 font-medium">
-                Real-time Selsoft ERP pipeline tracking from Bill Inward to Tally
-              </p>
-            </div>
-          </div>
-        </div>
+    <div className="space-y-4">
+      <PageHeader
+        title="Bill Register"
+        stats={[
+          { label: 'Bills', value: sortedBills.length },
+          { label: 'Total value', value: formatLakh(totalFilteredAmount) },
+          { label: 'Average age', value: `${avgAgeDays} days` },
+          { label: '10 days or more', value: criticalFilteredCount, tone: criticalFilteredCount > 0 ? 'red' : 'default' },
+        ]}
+      />
 
-        {/* Executive Summary Metrics Badges (4 Columns) */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 shrink-0">
-          <div className="bg-slate-800/80 border border-slate-700/80 px-4 py-2.5 rounded-2xl shadow-2xs">
-            <span className="text-[10px] text-slate-400 uppercase font-extrabold tracking-wider block">
-              Filtered Bills
-            </span>
-            <p className="text-lg sm:text-xl font-black text-white font-mono mt-0.5">{sortedBills.length}</p>
-          </div>
-
-          <div className="bg-slate-800/80 border border-slate-700/80 px-4 py-2.5 rounded-2xl shadow-2xs">
-            <span className="text-[10px] text-emerald-400 uppercase font-extrabold tracking-wider block">
-              Total Value
-            </span>
-            <p className="text-lg sm:text-xl font-black text-emerald-400 font-mono mt-0.5">
-              ₹{(totalFilteredAmount / 100000).toFixed(2)}L
-            </p>
-          </div>
-
-          <div className="bg-slate-800/80 border border-slate-700/80 px-4 py-2.5 rounded-2xl shadow-2xs">
-            <span className="text-[10px] text-amber-400 uppercase font-extrabold tracking-wider block">
-              Avg Age
-            </span>
-            <p className="text-lg sm:text-xl font-black text-amber-300 font-mono mt-0.5">{avgAgeDays} Days</p>
-          </div>
-
-          <div className="bg-slate-800/80 border border-slate-700/80 px-4 py-2.5 rounded-2xl shadow-2xs">
-            <span className="text-[10px] text-rose-400 uppercase font-extrabold tracking-wider block">
-              A-10 Critical
-            </span>
-            <p className="text-lg sm:text-xl font-black text-rose-400 font-mono mt-0.5">{criticalFilteredCount}</p>
-          </div>
-        </div>
-      </div>
-
-      {/* Filter Controls Card */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl p-5 shadow-xs space-y-4">
-        {/* Date Filter Toolbar (Based on BR Date) */}
-        <div className="border-b border-slate-100 pb-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs font-black text-slate-800 uppercase tracking-wider">
-              <Calendar className="w-4 h-4 text-sky-600" />
-              <span>BR Date / Inward Filter:</span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+      <div className="space-y-3 md:panel md:p-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setFiltersOpen(true)}
+              className={`flex min-h-[40px] shrink-0 items-center gap-2 rounded-xl border px-3 text-sm font-semibold md:hidden ${
+                fieldFilterCount > 0 ? 'border-sky-300 bg-sky-50 text-sky-800' : 'border-slate-200 bg-white text-slate-700'
+              }`}
+            >
+              <Filter className="h-4 w-4" />
+              Filter{fieldFilterCount > 0 ? ` (${fieldFilterCount})` : ''}
+            </button>
+            <div className="scrollbar-none -mr-3 flex items-center gap-1.5 overflow-x-auto pr-3 md:mr-0 md:flex-wrap md:pr-0">
               {(
                 [
                   { id: 'ALL', label: 'All Dates' },
@@ -463,10 +437,10 @@ export const BillRegisterView: React.FC<BillRegisterViewProps> = ({
                 <button
                   key={preset.id}
                   onClick={() => setDatePreset(preset.id)}
-                  className={`px-3.5 py-1.5 rounded-xl font-extrabold text-xs transition cursor-pointer ${
+                  className={`min-h-[40px] shrink-0 rounded-xl border px-3 text-sm font-medium transition ${
                     datePreset === preset.id
-                      ? 'bg-sky-600 text-white shadow-xs'
-                      : 'bg-slate-100/80 text-slate-600 hover:bg-slate-200/90 hover:text-slate-900'
+                      ? 'border-sky-700 bg-sky-700 text-white'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                   }`}
                 >
                   {preset.label}
@@ -508,30 +482,27 @@ export const BillRegisterView: React.FC<BillRegisterViewProps> = ({
           )}
         </div>
 
-        {/* Dropdown Filters Grid */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2 text-xs font-black text-slate-800 uppercase tracking-wider">
-            <Filter className="w-3.5 h-3.5 text-sky-600" />
-            <span>Field Filters</span>
-          </div>
-          {hasActiveFilters && (
-            <button
-              onClick={clearFilters}
-              className="text-xs text-rose-600 hover:text-rose-700 hover:underline font-extrabold flex items-center gap-1 cursor-pointer bg-rose-50 border border-rose-200 px-2.5 py-0.5 rounded-lg"
-            >
-              <RotateCcw className="w-3 h-3" /> Reset Filters
+        <div
+          className={filtersOpen ? 'modal-overlay z-50 md:static md:block md:bg-transparent md:p-0' : 'hidden md:block'}
+          onClick={() => setFiltersOpen(false)}
+        >
+        <div
+          onClick={e => e.stopPropagation()}
+          className="grid grid-cols-2 gap-3 bg-white p-4 pb-[calc(16px+env(safe-area-inset-bottom))] md:grid-cols-3 md:p-0 xl:grid-cols-6"
+        >
+          <div className="col-span-full flex items-center justify-between md:hidden">
+            <h2 className="text-lg font-semibold">Filter bills</h2>
+            <button onClick={() => setFiltersOpen(false)} aria-label="Close filters" className="flex h-11 w-11 items-center justify-center text-slate-500">
+              <X className="h-5 w-5" />
             </button>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3 text-xs">
+          </div>
           {/* Category */}
           <div>
-            <label className="block text-[11px] text-slate-500 font-bold mb-1">Category (ERP)</label>
+            <label className="mb-1 block text-xs font-medium text-slate-500">Category (ERP)</label>
             <select
               value={categoryFilter}
               onChange={e => setCategoryFilter(e.target.value)}
-              className="w-full bg-slate-50/90 border border-slate-200 rounded-xl p-2.5 text-slate-900 focus:outline-none focus:border-sky-500 font-semibold"
+              className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-white px-2.5 text-sm font-medium text-slate-900 focus:border-sky-500 focus:outline-none"
             >
               <option value="ALL">All Categories</option>
               {uniqueCategories.map(cat => (
@@ -544,11 +515,11 @@ export const BillRegisterView: React.FC<BillRegisterViewProps> = ({
 
           {/* Current Holder */}
           <div>
-            <label className="block text-[11px] text-slate-500 font-bold mb-1">Current Holder</label>
+            <label className="mb-1 block text-xs font-medium text-slate-500">Current Holder</label>
             <select
               value={holderFilter}
               onChange={e => setHolderFilter(e.target.value)}
-              className="w-full bg-slate-50/90 border border-slate-200 rounded-xl p-2.5 text-slate-900 focus:outline-none focus:border-sky-500 font-semibold"
+              className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-white px-2.5 text-sm font-medium text-slate-900 focus:border-sky-500 focus:outline-none"
             >
               <option value="ALL">All Holders</option>
               {users
@@ -563,11 +534,11 @@ export const BillRegisterView: React.FC<BillRegisterViewProps> = ({
 
           {/* Current Stage */}
           <div>
-            <label className="block text-[11px] text-slate-500 font-bold mb-1">Current Stage</label>
+            <label className="mb-1 block text-xs font-medium text-slate-500">Current Stage</label>
             <select
               value={stageFilter}
               onChange={e => setStageFilter(e.target.value)}
-              className="w-full bg-slate-50/90 border border-slate-200 rounded-xl p-2.5 text-slate-900 focus:outline-none focus:border-sky-500 font-semibold"
+              className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-white px-2.5 text-sm font-medium text-slate-900 focus:border-sky-500 focus:outline-none"
             >
               <option value="ALL">All Stages</option>
               {(
@@ -588,11 +559,11 @@ export const BillRegisterView: React.FC<BillRegisterViewProps> = ({
 
           {/* Ageing Band */}
           <div>
-            <label className="block text-[11px] text-slate-500 font-bold mb-1">Ageing Band</label>
+            <label className="mb-1 block text-xs font-medium text-slate-500">Ageing Band</label>
             <select
               value={bandFilter}
               onChange={e => setBandFilter(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-slate-900 focus:outline-none focus:border-sky-500 font-medium"
+              className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-white px-2.5 text-sm font-medium text-slate-900 focus:border-sky-500 focus:outline-none"
             >
               <option value="ALL">All Bands</option>
               <option value="NORMAL">Normal (0-2d)</option>
@@ -604,11 +575,11 @@ export const BillRegisterView: React.FC<BillRegisterViewProps> = ({
 
           {/* Bill Status */}
           <div>
-            <label className="block text-[11px] text-slate-500 font-bold mb-1">Status (ERP)</label>
+            <label className="mb-1 block text-xs font-medium text-slate-500">Status (ERP)</label>
             <select
               value={statusFilter}
               onChange={e => setStatusFilter(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-slate-900 focus:outline-none focus:border-sky-500 font-medium"
+              className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-white px-2.5 text-sm font-medium text-slate-900 focus:border-sky-500 focus:outline-none"
             >
               <option value="ALL">All Statuses</option>
               <option value="Active">Active</option>
@@ -619,11 +590,11 @@ export const BillRegisterView: React.FC<BillRegisterViewProps> = ({
 
           {/* Multi-Label Tag */}
           <div>
-            <label className="block text-[11px] text-slate-500 font-bold mb-1">Custom Labels</label>
+            <label className="mb-1 block text-xs font-medium text-slate-500">Custom Labels</label>
             <select
               value={selectedLabelId}
               onChange={e => setSelectedLabelId(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-slate-900 focus:outline-none focus:border-sky-500 font-medium"
+              className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-white px-2.5 text-sm font-medium text-slate-900 focus:border-sky-500 focus:outline-none"
             >
               <option value="ALL">All Labels</option>
               {labels.map(l => (
@@ -633,13 +604,33 @@ export const BillRegisterView: React.FC<BillRegisterViewProps> = ({
               ))}
             </select>
           </div>
+          <div className="col-span-full flex gap-2 md:hidden">
+            <button onClick={clearFilters} className="min-h-[44px] flex-1 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700">
+              Clear
+            </button>
+            <button onClick={() => setFiltersOpen(false)} className="btn-primary flex-1">
+              Show {sortedBills.length} bills
+            </button>
+          </div>
         </div>
+        </div>
+        {hasActiveFilters && (
+          <button onClick={clearFilters} className="flex min-h-[36px] items-center gap-1.5 text-sm font-semibold text-red-600">
+            <RotateCcw className="h-3.5 w-3.5" /> Clear all filters
+          </button>
+        )}
       </div>
 
-      {/* Main Data Table: Spacious, Clean 14-Column Grid with Scroll */}
-      <div className="bg-white border border-slate-200/90 rounded-3xl shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs min-w-[1440px] border-collapse">
+      {isMobile ? (
+        sortedBills.length === 0 ? (
+          <p className="panel p-8 text-center text-sm text-slate-500">No bills match this search and filter.</p>
+        ) : (
+          <BillCardList bills={sortedBills} onSelect={onSelectBill} />
+        )
+      ) : (
+      <div className="panel overflow-hidden">
+        <div className="max-h-[calc(100dvh-150px)] overflow-auto">
+          <DataTable className="w-full min-w-[1440px] border-collapse text-left text-xs">
             <thead className="bg-slate-100/95 text-slate-600 uppercase tracking-wider font-extrabold text-[11px] border-b border-slate-200 sticky top-0 z-10 backdrop-blur">
               <tr>
                 {/* 1. Header ID */}
@@ -802,7 +793,7 @@ export const BillRegisterView: React.FC<BillRegisterViewProps> = ({
                     {/* 9. Current Holder */}
                     <td className="py-3.5 px-4 font-extrabold text-sky-800 whitespace-nowrap">
                       <div className="flex items-center gap-1.5">
-                        <div className="w-5 h-5 rounded-full bg-sky-100 text-sky-700 flex items-center justify-center text-[10px] font-black border border-sky-200">
+                        <div className="w-5 h-5 rounded-full bg-sky-100 text-sky-700 flex items-center justify-center text-[11px] font-black border border-sky-200">
                           {b.current_holder_name.charAt(0)}
                         </div>
                         <span>{b.current_holder_name}</span>
@@ -830,12 +821,12 @@ export const BillRegisterView: React.FC<BillRegisterViewProps> = ({
                     {/* 12. Ageing (A-3 / A-5 / A-10 inside Ageing) */}
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       {b.tally_status?.toUpperCase() === 'EXPORTED' || b.tally_status?.toUpperCase() === 'POSTED' || b.dfr_status === 'TALLY_DONE' || b.bill_status === 'PAID' ? (
-                        <span className="px-2.5 py-1 rounded-lg text-[10px] bg-slate-100 text-slate-500 border border-slate-200">
+                        <span className="px-2.5 py-1 rounded-lg text-[11px] bg-slate-100 text-slate-500 border border-slate-200">
                           —
                         </span>
                       ) : (
                         <span
-                          className={`px-2.5 py-1 rounded-lg text-[10px] border shadow-2xs ${
+                          className={`px-2.5 py-1 rounded-lg text-[11px] border shadow-2xs ${
                             ageBandColors[b.age_band]
                           }`}
                         >
@@ -847,19 +838,19 @@ export const BillRegisterView: React.FC<BillRegisterViewProps> = ({
                     {/* 13. Status */}
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       {b.bill_status === 'PAID' ? (
-                        <span className="text-[10px] font-extrabold text-emerald-800 bg-emerald-100 border border-emerald-300 px-2.5 py-1 rounded-lg">
+                        <span className="text-[11px] font-extrabold text-emerald-800 bg-emerald-100 border border-emerald-300 px-2.5 py-1 rounded-lg">
                           PAID
                         </span>
-                      ) : b.approval_status === 'REJECTED' ? (
-                        <span className="text-[10px] font-extrabold text-red-700 bg-red-100 border border-red-300 px-2.5 py-1 rounded-lg">
+                      ) : isRejected(b) ? (
+                        <span className="text-[11px] font-extrabold text-red-700 bg-red-100 border border-red-300 px-2.5 py-1 rounded-lg">
                           REJECTED
                         </span>
                       ) : b.tally_status === 'EXPORTED' || b.tally_status === 'POSTED' ? (
-                        <span className="text-[10px] font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-300 px-2.5 py-1 rounded-lg">
+                        <span className="text-[11px] font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-300 px-2.5 py-1 rounded-lg">
                           Tally Exported
                         </span>
                       ) : (
-                        <span className="text-[10px] text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200 font-semibold">
+                        <span className="text-[11px] text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200 font-semibold">
                           {b.bill_status}
                         </span>
                       )}
@@ -878,7 +869,7 @@ export const BillRegisterView: React.FC<BillRegisterViewProps> = ({
                                 e.stopPropagation();
                                 setSelectedLabelId(l.id);
                               }}
-                              className="text-[10px] font-bold px-2.5 py-0.5 rounded-full text-white shadow-2xs hover:scale-105 transition transform cursor-pointer"
+                              className="text-[11px] font-bold px-2.5 py-0.5 rounded-full text-white shadow-2xs hover:scale-105 transition transform cursor-pointer"
                               style={{ backgroundColor: l.color }}
                               title={`Filter bills by "${l.name}"`}
                             >
@@ -892,9 +883,10 @@ export const BillRegisterView: React.FC<BillRegisterViewProps> = ({
                 ))
               )}
             </tbody>
-          </table>
+          </DataTable>
         </div>
       </div>
+      )}
     </div>
   );
 };

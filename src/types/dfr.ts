@@ -84,6 +84,8 @@ export interface AuditLogEntry {
   details: string;
   source: AuditSource;
   timestamp: string;
+  /** 'date': only the date is known. 'none': the ERP gives neither date nor time (timestamp is for ordering only). */
+  precision?: 'date' | 'none';
   date?: string;
   time?: string;
   previous_value?: string;

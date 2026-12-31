@@ -1,3 +1,4 @@
+import { PageHeader } from '../ui/PageHeader';
 import React, { useState, useMemo } from 'react';
 import {
   FolderCheck,
@@ -187,7 +188,7 @@ export const FilingView: React.FC<FilingViewProps> = ({
 
   const handleConfirmFiling = () => {
     if (!filingBillConfirm) return;
-    dfrService.markBillAsFiled(filingBillConfirm.header_id, currentUser.id, filingNote);
+    dfrService.markBillAsFiled(filingBillConfirm.header_id, filingNote);
     setFilingBillConfirm(null);
     setFilingNote('');
     onRefresh();
@@ -195,7 +196,7 @@ export const FilingView: React.FC<FilingViewProps> = ({
 
   const handleConfirmRevokeFiling = () => {
     if (!revokeBillConfirm) return;
-    dfrService.revokeBillFiling(revokeBillConfirm.header_id, currentUser.id, revokeNote);
+    dfrService.revokeBillFiling(revokeBillConfirm.header_id, revokeNote);
     setRevokeBillConfirm(null);
     setRevokeNote('');
     onRefresh();
@@ -204,117 +205,19 @@ export const FilingView: React.FC<FilingViewProps> = ({
   return (
     <div className="space-y-6 animate-in fade-in duration-200 font-sans">
       
-      {/* Header Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200/90 shadow-2xs">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="p-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-2xs">
-              <FolderCheck className="w-5 h-5" />
-            </span>
-            <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-              Physical Document Filing
-            </h1>
-          </div>
-          <p className="text-xs sm:text-sm text-slate-500 font-medium pl-1">
-            Manual physical filing management for bills exported to Tally software.
-          </p>
-        </div>
-
-        {/* Status Pill */}
-        <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-4 py-2 rounded-2xl shadow-2xs shrink-0 self-start md:self-auto">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span className="text-xs font-bold text-slate-700">
-            Filing Workflow Active
-          </span>
-        </div>
-      </div>
-
-      {/* Top 3 KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {/* KPI 1: Pending Filing */}
-        <Card3D
-          onClick={() => setActiveTab('pending')}
-          className="p-5 sm:p-6 bg-gradient-to-br from-white to-amber-50/40 hover:to-amber-50/70 border-slate-200/90 hover:border-amber-300 shadow-2xs transition"
-          glowColor="rgba(245, 158, 11, 0.15)"
-        >
-          <div className="flex items-center justify-between">
-            <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shadow-xs">
-              <FolderClock className="w-5 h-5" />
-            </div>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-amber-100 text-amber-800 border border-amber-200">
-              Action Required
-            </span>
-          </div>
-          <div className="mt-4 space-y-0.5">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">
-              Pending Filing
-            </span>
-            <div className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-              {pendingFilingCount.toLocaleString('en-IN')}
-            </div>
-            <p className="text-xs text-amber-700 font-bold">
-              ₹ {pendingFilingAmount.toLocaleString('en-IN')} awaiting archive
-            </p>
-          </div>
-        </Card3D>
-
-        {/* KPI 2: Filed Records */}
-        <Card3D
-          onClick={() => setActiveTab('filed')}
-          className="p-5 sm:p-6 bg-gradient-to-br from-white to-emerald-50/40 hover:to-emerald-50/70 border-slate-200/90 hover:border-emerald-300 shadow-2xs transition"
-          glowColor="rgba(16, 185, 129, 0.15)"
-        >
-          <div className="flex items-center justify-between">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center shadow-xs">
-              <FolderCheck className="w-5 h-5" />
-            </div>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-emerald-100 text-emerald-800 border border-emerald-200">
-              Completed
-            </span>
-          </div>
-          <div className="mt-4 space-y-0.5">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">
-              Filed History
-            </span>
-            <div className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-              {filedCount.toLocaleString('en-IN')}
-            </div>
-            <p className="text-xs text-emerald-700 font-bold">
-              Physically archived in storage
-            </p>
-          </div>
-        </Card3D>
-
-        {/* KPI 3: Total Filed Amount */}
-        <Card3D
-          onClick={() => setActiveTab('filed')}
-          className="p-5 sm:p-6 bg-gradient-to-br from-white to-sky-50/40 hover:to-sky-50/70 border-slate-200/90 hover:border-sky-300 shadow-2xs transition sm:col-span-2 lg:col-span-1"
-          glowColor="rgba(2, 132, 199, 0.15)"
-        >
-          <div className="flex items-center justify-between">
-            <div className="w-10 h-10 rounded-2xl bg-sky-100 text-sky-700 flex items-center justify-center shadow-xs">
-              <IndianRupee className="w-5 h-5" />
-            </div>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-sky-100 text-sky-800 border border-sky-200">
-              Financial Value
-            </span>
-          </div>
-          <div className="mt-4 space-y-0.5">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">
-              Total Filed Amount
-            </span>
-            <div className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
-              ₹ {filedAmount.toLocaleString('en-IN')}
-            </div>
-            <p className="text-xs text-sky-700 font-bold">
-              {filedCount} bills successfully stored
-            </p>
-          </div>
-        </Card3D>
-      </div>
+      <PageHeader
+        title="Filing"
+        subtitle="Paper bills to file after they are exported to Tally."
+        stats={[
+          { label: 'To be filed', value: pendingFilingCount, tone: 'amber', onClick: () => setActiveTab('pending') },
+          { label: 'Value to be filed', value: `₹${(pendingFilingAmount / 100000).toFixed(2)}L` },
+          { label: 'Filed', value: filedCount, tone: 'green', onClick: () => setActiveTab('filed') },
+          { label: 'Value filed', value: `₹${(filedAmount / 100000).toFixed(2)}L` },
+        ]}
+      />
 
       {/* Main Content Container */}
-      <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/90 shadow-xs overflow-hidden">
+      <div className="bg-white rounded-2xl sm:rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
         
         {/* Navigation Tabs Bar */}
         <div className="border-b border-slate-200/90 px-4 sm:px-6 pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
@@ -522,7 +425,7 @@ export const FilingView: React.FC<FilingViewProps> = ({
                           </td>
                           <td className="py-3.5 px-4">
                             <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 flex items-center gap-1.5 w-fit">
-                              <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
                               Pending Filing
                             </span>
                           </td>
@@ -575,7 +478,7 @@ export const FilingView: React.FC<FilingViewProps> = ({
 
                       <div className="flex items-center justify-between pt-1">
                         <div>
-                          <span className="text-[10px] text-slate-400 font-bold uppercase block">Amount</span>
+                          <span className="text-[11px] text-slate-400 font-bold uppercase block">Amount</span>
                           <span className="font-black text-slate-900 text-sm">
                             ₹ {bill.amount.toLocaleString('en-IN')}
                           </span>
@@ -720,7 +623,7 @@ export const FilingView: React.FC<FilingViewProps> = ({
                         <span className="font-mono font-black text-sky-700 text-sm">
                           {bill.br_no}
                         </span>
-                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
                           FILED
                         </span>
                       </div>
@@ -738,7 +641,7 @@ export const FilingView: React.FC<FilingViewProps> = ({
 
                       <div className="flex items-center justify-between pt-1">
                         <div>
-                          <span className="text-[10px] text-slate-400 font-bold uppercase block">Amount</span>
+                          <span className="text-[11px] text-slate-400 font-bold uppercase block">Amount</span>
                           <span className="font-black text-slate-900 text-sm">
                             ₹ {bill.amount.toLocaleString('en-IN')}
                           </span>
@@ -781,7 +684,7 @@ export const FilingView: React.FC<FilingViewProps> = ({
 
       {/* Confirmation Modal for Mark as Filed */}
       {filingBillConfirm && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+        <div className="modal-overlay z-50">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-150">
             <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto shadow-inner">
               <FolderCheck className="w-6 h-6" />
@@ -856,7 +759,7 @@ export const FilingView: React.FC<FilingViewProps> = ({
 
       {/* Confirmation Modal for Revoke / Undo Filing */}
       {revokeBillConfirm && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+        <div className="modal-overlay z-50">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-150">
             <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto shadow-inner">
               <RotateCcw className="w-6 h-6" />

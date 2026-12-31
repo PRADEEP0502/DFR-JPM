@@ -1,4 +1,7 @@
 /** @type {import('tailwindcss').Config} */
+// SF on Apple devices or where it is installed; Apple does not license it for other systems, so those get Inter, its closest match
+const SF = ['"SF Pro Text"', '"SF Pro Display"', '-apple-system', 'Inter', '"Segoe UI"', 'Roboto', 'sans-serif'];
+
 export default {
   content: [
     "./index.html",
@@ -22,10 +25,10 @@ export default {
           a10: '#ef4444',    // red critical
         }
       },
-      fontFamily: {
-        sans: ['"Plus Jakarta Sans"', 'Inter', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'Roboto', 'sans-serif'],
-        mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace'],
-      }
+      fontFamily: { sans: SF, mono: SF, heading: SF },
+      // The screens use the heaviest weights nearly everywhere; softer steps keep a clear hierarchy
+      fontWeight: { bold: '600', extrabold: '700', black: '700' },
+      borderRadius: { '3xl': '1.25rem' }
     },
   },
   plugins: [],

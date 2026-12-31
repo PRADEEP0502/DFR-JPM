@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   X,
   Clock,
@@ -34,13 +34,9 @@ import {
   isTallyExported,
 } from '../../types/dfr';
 import { dfrService } from '../../services/dfrService';
-import { isFilingAuthorized } from '../../services/authService';
-import {
-  formatAuditActionLabel,
-  formatAuditDateOnly,
-  formatAuditTimeOnly,
-  formatAuditDateTimeDisplay,
-} from '../../services/auditService';
+import { isFilingAuthorized, isTallyTrackerAuthorized } from '../../services/authService';
+import { auditService, auditEntryDate, auditEntryTime, formatAuditActionLabel } from '../../services/auditService';
+import { AgePill } from '../ui/BillCard';
 
 const formatAuditDateTime = (dateStr: string) => {
   if (!dateStr) return '—';
@@ -114,7 +110,19 @@ export const BillDetailDrawer: React.FC<BillDetailDrawerProps> = ({
   const [showFilingConfirm, setShowFilingConfirm] = useState<boolean>(false);
   const [showRevokeFilingConfirm, setShowRevokeFilingConfirm] = useState<boolean>(false);
 
-  const history = dfrService.getHolderHistory(bill.header_id);
+  const history = dfrService.getBillAuditHistory(bill.header_id);
+  const canUseTally = isTallyTrackerAuthorized(currentUser);
+  const exported = isTallyExported(bill);
+  const paid = bill.dfr_status === 'PAID';
+  const approval = (bill.approval_status || '').toUpperCase();
+
+  // Actions other people took on this bill
+  const [, refreshLogs] = useState(0);
+  useEffect(() => {
+    const unsubscribe = auditService.subscribe(() => refreshLogs(n => n + 1));
+    auditService.loadBill(bill.header_id);
+    return unsubscribe;
+  }, [bill.header_id]);
   const users = dfrService.getUsers();
   const userMap = new Map(users.map(u => [u.id, u.full_name]));
 
@@ -131,153 +139,128 @@ export const BillDetailDrawer: React.FC<BillDetailDrawerProps> = ({
   };
 
   const handleMoveToTally = () => {
-    dfrService.markMovedToTally(bill.header_id, currentUser.id, note);
+    dfrService.markMovedToTally(bill.header_id, note);
     onRefresh();
   };
 
   const handleCompletePayment = () => {
-    dfrService.markPaymentCompleted(bill.header_id, currentUser.id, note);
+    dfrService.markPaymentCompleted(bill.header_id, note);
     onRefresh();
   };
 
   const handleConfirmFiling = () => {
-    dfrService.markBillAsFiled(bill.header_id, currentUser.id, note);
+    dfrService.markBillAsFiled(bill.header_id, note);
     setShowFilingConfirm(false);
     onRefresh();
   };
 
   const handleConfirmRevokeFiling = () => {
-    dfrService.revokeBillFiling(bill.header_id, currentUser.id, note);
+    dfrService.revokeBillFiling(bill.header_id, note);
     setShowRevokeFilingConfirm(false);
     onRefresh();
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 md:p-6 animate-in fade-in duration-150 font-sans">
-      <div className="w-full max-w-5xl xl:max-w-6xl max-h-[94vh] bg-white rounded-2xl sm:rounded-3xl border border-slate-200/90 shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-200 text-slate-900">
-        
-        {/* Executive Modal Header */}
-        <div className="px-5 sm:px-8 py-4 sm:py-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/80 gap-3 shrink-0">
-          <div className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-6">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-black px-2.5 py-1 rounded-lg bg-sky-100 text-sky-800 border border-sky-200 font-mono tracking-wider">
-                  {bill.br_no}
-                </span>
-                <span className="text-xs font-bold px-2.5 py-0.5 rounded-lg bg-sky-100 text-sky-800 border border-sky-200 flex items-center gap-1.5">
-                  <span className="text-slate-500 font-mono text-[10px]">#{bill.header_id}</span>
-                  <span>Holder: <strong className="font-black text-sky-900">{bill.current_holder_name}</strong></span>
-                </span>
-                {bill.tally_status?.toUpperCase() === 'EXPORTED' || bill.tally_status?.toUpperCase() === 'POSTED' || bill.dfr_status === 'TALLY_DONE' || bill.bill_status === 'PAID' ? (
-                  <span className="text-xs font-bold px-2.5 py-0.5 rounded-lg border bg-emerald-50 text-emerald-800 border-emerald-200">
-                    Exported & Closed
-                  </span>
-                ) : (
-                  <span className={`text-xs font-bold px-2.5 py-0.5 rounded-lg border ${ageBandColors[bill.age_band]}`}>
-                    {bill.age_band} ({bill.age_days} Days Pending)
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-baseline gap-3 mt-1.5">
-                <h2 className="text-lg sm:text-xl font-black text-slate-900 truncate">
-                  {bill.supplier}
-                </h2>
-                <span className="text-xs text-slate-500 font-medium">
-                  Inv: <strong className="text-slate-700 font-semibold">{bill.bill_no}</strong>
-                </span>
-              </div>
+    <div className="modal-overlay z-50 lg:p-6" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-label={`Bill ${bill.br_no}`}
+        onClick={e => e.stopPropagation()}
+        className="flex h-[94dvh] flex-col !overflow-hidden bg-white text-slate-900 sm:h-auto lg:max-w-5xl"
+      >
+        <div className="flex shrink-0 items-start gap-3 border-b border-slate-200 p-4 sm:px-6">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="font-semibold text-sky-700">{bill.br_no}</span>
+              <AgePill bill={bill} />
+              {approval === 'REJECTED' && (
+                <span className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-semibold text-white">Rejected</span>
+              )}
+              {paid && (
+                <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-semibold text-white">Paid</span>
+              )}
             </div>
-
-            {/* Prominent Amount Display in Header */}
-            <div className="text-left sm:text-right shrink-0">
-              <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
-                Total Bill Amount
-              </span>
-              <p className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-                ₹{bill.amount.toLocaleString('en-IN')}
-              </p>
-            </div>
+            <h2 className="mt-1 text-lg font-bold leading-snug">{bill.supplier}</h2>
+            <p className="mt-0.5 text-xl font-bold tabular-nums">₹{bill.amount.toLocaleString('en-IN')}</p>
           </div>
-
           <button
             onClick={onClose}
-            className="w-10 h-10 rounded-2xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-500 hover:text-slate-900 flex items-center justify-center transition shrink-0 cursor-pointer shadow-2xs"
-            aria-label="Close details"
+            aria-label="Close bill"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
           >
-            <X className="w-5 h-5" />
+            <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Spacious 2-Column Scrollable Body */}
-        <div className="flex-1 overflow-y-auto p-5 sm:p-8">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-4 pb-[calc(16px+env(safe-area-inset-bottom))] sm:p-6">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-6">
             
             {/* LEFT COLUMN: ERP & Process Master Info (Span 6 / 12) */}
-            <div className="lg:col-span-6 space-y-5">
+            <div className="min-w-0 space-y-4 lg:col-span-6">
               
               {/* Section 1: Bill Master Information */}
-              <div className="bg-slate-50/80 border border-slate-200/90 rounded-2xl p-5 space-y-4 shadow-2xs">
-                <h3 className="text-xs font-black text-slate-900 uppercase tracking-wider flex items-center gap-2">
+              <div className="border border-slate-200 rounded-2xl p-4 space-y-4 shadow-2xs">
+                <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
                   <Building2 className="w-4 h-4 text-sky-600" />
-                  Bill Master Information (ERP)
+                  Bill details
                 </h3>
 
-                <div className="grid grid-cols-2 gap-4 text-xs">
+                <div className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
                   <div>
-                    <span className="text-[11px] text-slate-400 font-bold uppercase block">Current Holder</span>
+                    <span className="text-xs text-slate-500 block">Current Holder</span>
                     <p className="font-extrabold text-sky-800 mt-0.5 flex items-center gap-1.5">
-                      <span className="w-5 h-5 rounded-full bg-sky-100 text-sky-700 inline-flex items-center justify-center text-[10px] font-black border border-sky-200">
+                      <span className="w-5 h-5 rounded-full bg-sky-100 text-sky-700 inline-flex items-center justify-center text-[11px] font-black border border-sky-200">
                         {bill.current_holder_name.charAt(0)}
                       </span>
                       <span className="font-black text-slate-900">{bill.current_holder_name}</span>
                     </p>
                   </div>
                   <div>
-                    <span className="text-[11px] text-slate-400 font-bold uppercase block">BR No (Inward Ref)</span>
+                    <span className="text-xs text-slate-500 block">BR No (Inward Ref)</span>
                     <p className="font-mono font-black text-sky-700 mt-0.5">{bill.br_no}</p>
                   </div>
                   <div>
-                    <span className="text-[11px] text-slate-400 font-bold uppercase block">BR Date (Inward)</span>
+                    <span className="text-xs text-slate-500 block">BR Date (Inward)</span>
                     <p className="font-mono font-bold text-slate-900 mt-0.5">{formatDateOnly(bill.br_date)}</p>
                   </div>
                   <div>
-                    <span className="text-[11px] text-slate-400 font-bold uppercase block">Bill Date (Invoice)</span>
+                    <span className="text-xs text-slate-500 block">Bill Date (Invoice)</span>
                     <p className="font-mono font-bold text-slate-900 mt-0.5">{formatDateOnly(bill.bill_date)}</p>
                   </div>
                   <div className="col-span-2">
-                    <span className="text-[11px] text-slate-400 font-bold uppercase block">Supplier / Party</span>
+                    <span className="text-xs text-slate-500 block">Supplier / Party</span>
                     <p className="font-extrabold text-slate-900 mt-0.5 text-sm">{bill.supplier}</p>
                   </div>
                   <div>
-                    <span className="text-[11px] text-slate-400 font-bold uppercase block">Category</span>
+                    <span className="text-xs text-slate-500 block">Category</span>
                     <span className="inline-flex items-center justify-center whitespace-nowrap px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-800 font-bold text-xs mt-1 shadow-2xs leading-normal">
                       {bill.category}
                     </span>
                   </div>
                   <div>
-                    <span className="text-[11px] text-slate-400 font-bold uppercase block">Invoice No</span>
+                    <span className="text-xs text-slate-500 block">Invoice No</span>
                     <p className="font-mono font-bold text-slate-900 mt-1">{bill.bill_no}</p>
                   </div>
                 </div>
               </div>
 
               {/* Section 2: ERP Workflow & Approval */}
-              <div className="bg-slate-50/80 border border-slate-200/90 rounded-2xl p-5 space-y-4 shadow-2xs">
-                <h3 className="text-xs font-black text-slate-900 uppercase tracking-wider flex items-center gap-2">
+              <div className="border border-slate-200 rounded-2xl p-4 space-y-4 shadow-2xs">
+                <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
                   <Calendar className="w-4 h-4 text-indigo-600" />
-                  ERP Process & Approval Status
+                  Approval in ERP
                 </h3>
 
-                <div className="grid grid-cols-2 gap-4 text-xs">
+                <div className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
                   <div>
-                    <span className="text-[11px] text-slate-400 font-bold uppercase block">Approval Status</span>
+                    <span className="text-xs text-slate-500 block">Approval Status</span>
                     <div className="mt-1">
                       <span
                         className={`px-2.5 py-1 rounded-lg text-xs font-extrabold inline-block ${
-                          bill.approval_status === 'APPROVED'
+                          approval === 'APPROVED'
                             ? 'bg-emerald-100 text-emerald-800'
-                            : bill.approval_status === 'REJECTED'
+                            : approval === 'REJECTED'
                             ? 'bg-rose-100 text-rose-800'
                             : 'bg-amber-100 text-amber-800'
                         }`}
@@ -288,38 +271,38 @@ export const BillDetailDrawer: React.FC<BillDetailDrawerProps> = ({
                   </div>
 
                   <div>
-                    <span className="text-[11px] text-slate-400 font-bold uppercase block">Next Approver</span>
+                    <span className="text-xs text-slate-500 block">Next Approver</span>
                     <p className="font-extrabold text-slate-900 mt-1.5">{bill.next_approver || '—'}</p>
                   </div>
 
                   <div>
-                    <span className="text-[11px] text-slate-400 font-bold uppercase block">Tally Status</span>
+                    <span className="text-xs text-slate-500 block">Tally Status</span>
                     <p className="font-extrabold text-slate-900 mt-1">{bill.tally_status || 'WAITING'}</p>
                   </div>
 
                   <div>
-                    <span className="text-[11px] text-slate-400 font-bold uppercase block">Tally Exported Date</span>
+                    <span className="text-xs text-slate-500 block">Tally Exported Date</span>
                     <p className="font-mono text-slate-700 mt-1">
                       {formatDateOnly(bill.tally_exported_date)}
                     </p>
                   </div>
 
                   <div>
-                    <span className="text-[11px] text-slate-400 font-bold uppercase block">Bill Status</span>
+                    <span className="text-xs text-slate-500 block">Bill Status</span>
                     <p className="font-extrabold text-slate-900 mt-1">{bill.bill_status}</p>
                   </div>
 
                   <div>
-                    <span className="text-[11px] text-slate-400 font-bold uppercase block">DFR Tracking State</span>
+                    <span className="text-xs text-slate-500 block">DFR Tracking State</span>
                     <p className="font-extrabold text-sky-700 mt-1">{bill.dfr_status}</p>
                   </div>
                 </div>
               </div>
 
               {/* Section 3: Physical Filing Section */}
-              <div className="bg-slate-50/80 border border-slate-200/90 rounded-2xl p-5 space-y-4 shadow-2xs">
+              <div className="border border-slate-200 rounded-2xl p-4 space-y-4 shadow-2xs">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-black text-slate-900 uppercase tracking-wider flex items-center gap-2">
+                  <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
                     <FolderCheck className="w-4 h-4 text-emerald-600" />
                     Filing
                   </h3>
@@ -340,31 +323,31 @@ export const BillDetailDrawer: React.FC<BillDetailDrawerProps> = ({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-4 text-xs">
+                <div className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
                   <div>
-                    <span className="text-[11px] text-slate-400 font-bold uppercase block">Filing Status</span>
+                    <span className="text-xs text-slate-500 block">Filing Status</span>
                     <p className="font-extrabold text-slate-900 mt-1">
                       {bill.filing_status === 'FILED' ? 'FILED' : isTallyExported(bill) ? 'PENDING' : '—'}
                     </p>
                   </div>
 
                   <div>
-                    <span className="text-[11px] text-slate-400 font-bold uppercase block">Tally Exported Date</span>
+                    <span className="text-xs text-slate-500 block">Tally Exported Date</span>
                     <p className="font-mono text-slate-700 mt-1">
                       {formatDateOnly(bill.tally_exported_date)}
                     </p>
                   </div>
 
                   <div>
-                    <span className="text-[11px] text-slate-400 font-bold uppercase block">Filing Date</span>
+                    <span className="text-xs text-slate-500 block">Filing Date</span>
                     <p className="font-mono text-slate-700 mt-1">
                       {bill.filing_date ? formatAuditDateTime(bill.filing_date) : '—'}
                     </p>
                   </div>
 
                   <div>
-                    <span className="text-[11px] text-slate-400 font-bold uppercase block">Filed By</span>
-                    <p className="font-extrabold text-slate-900 mt-1 truncate">
+                    <span className="text-xs text-slate-500 block">Filed By</span>
+                    <p className="font-extrabold text-slate-900 mt-1 break-words">
                       {bill.filed_by_name || bill.filed_by || '—'}
                     </p>
                   </div>
@@ -401,18 +384,18 @@ export const BillDetailDrawer: React.FC<BillDetailDrawerProps> = ({
               </div>
 
               {/* Multi-Labels Section */}
-              <div className="bg-slate-50/80 border border-slate-200/90 rounded-2xl p-5 space-y-3 shadow-2xs">
+              <div className="border border-slate-200 rounded-2xl p-4 space-y-3 shadow-2xs">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-black text-slate-900 uppercase tracking-wider flex items-center gap-2">
+                  <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
                     <Tag className="w-4 h-4 text-sky-600" />
-                    Custom Multi-Labels ({bill.labels.length})
+                    Labels ({bill.labels.length})
                   </h3>
                   <button
                     onClick={() => setShowLabelPicker(!showLabelPicker)}
                     className="text-xs text-sky-700 hover:text-sky-800 font-bold flex items-center gap-1 bg-sky-100 hover:bg-sky-200 border border-sky-200 px-2.5 py-1 rounded-xl transition cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    Manage Tags
+                    Add or remove
                   </button>
                 </div>
 
@@ -465,33 +448,30 @@ export const BillDetailDrawer: React.FC<BillDetailDrawerProps> = ({
             </div>
 
             {/* RIGHT COLUMN: Custody, Action Center & Movement History (Span 6 / 12) */}
-            <div className="lg:col-span-6 space-y-5">
+            <div className="order-first min-w-0 space-y-4 lg:order-none lg:col-span-6">
               
               {/* Current Custodian & Quick Action Center */}
-              <div className="bg-sky-50/70 border border-sky-200 rounded-2xl p-5 space-y-4 shadow-2xs">
+              <div className="bg-sky-50 border border-sky-200 rounded-2xl p-4 space-y-4 shadow-2xs">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-black text-sky-900 uppercase tracking-wider flex items-center gap-2">
+                  <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
                     <User className="w-4 h-4 text-sky-600" />
-                    Bill Movement
+                    Where it is now
                   </h3>
-                  <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-sky-100 text-sky-800 border border-sky-200">
-                    Active Handover
-                  </span>
                 </div>
 
                 <div className="grid grid-cols-3 gap-3 bg-white p-3.5 rounded-xl border border-sky-100 text-xs">
                   <div>
-                    <span className="text-[10px] text-slate-400 font-bold uppercase">Current Holder</span>
-                    <p className="text-sm font-black text-sky-800 mt-0.5 truncate">{bill.current_holder_name}</p>
+                    <span className="text-xs text-slate-500">Current Holder</span>
+                    <p className="text-sm font-black text-sky-800 mt-0.5 break-words">{bill.current_holder_name}</p>
                   </div>
                   <div>
-                    <span className="text-[10px] text-slate-400 font-bold uppercase">Current Stage</span>
-                    <p className="text-sm font-black text-slate-900 mt-0.5 truncate">
+                    <span className="text-xs text-slate-500">Current Stage</span>
+                    <p className="text-sm font-black text-slate-900 mt-0.5 break-words">
                       {STAGE_DISPLAY_NAMES[bill.current_stage] || bill.current_stage}
                     </p>
                   </div>
                   <div>
-                    <span className="text-[10px] text-slate-400 font-bold uppercase">Age</span>
+                    <span className="text-xs text-slate-500">Age</span>
                     <p className="text-sm font-black text-amber-700 mt-0.5 font-mono">
                       {bill.age_days} Days
                     </p>
@@ -499,42 +479,42 @@ export const BillDetailDrawer: React.FC<BillDetailDrawerProps> = ({
                 </div>
 
                 {/* Handover Action Form */}
-                {bill.bill_status !== 'PAID' && (
+                {!paid && (
                   <div className="space-y-3 pt-1">
                     <input
                       type="text"
-                      placeholder="Add an optional handover note..."
+                      placeholder="Note (optional)"
                       value={note}
                       onChange={e => setNote(e.target.value)}
-                      className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-xs text-slate-900 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500"
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3.5 min-h-[44px] text-sm text-slate-900 focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500"
                     />
 
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         onClick={onOpenHandover}
-                        className="flex-1 py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition flex items-center justify-center gap-2 shadow-xs cursor-pointer"
+                        className="flex-1 min-h-[46px] px-4 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-sm font-semibold whitespace-nowrap transition flex items-center justify-center gap-2 shadow-xs cursor-pointer"
                       >
                         <ArrowRight className="w-4 h-4" />
-                        <span>Handover Bill</span>
+                        <span>Hand over</span>
                       </button>
 
-                      {bill.tally_status !== 'EXPORTED' && bill.tally_status !== 'POSTED' && (
+                      {canUseTally && !exported && (
                         <button
                           onClick={handleMoveToTally}
-                          className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition flex items-center justify-center gap-2 shadow-xs cursor-pointer"
+                          className="flex-1 min-h-[46px] px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold whitespace-nowrap transition flex items-center justify-center gap-2 shadow-xs cursor-pointer"
                         >
                           <Calculator className="w-4 h-4" />
                           <span>Move to Tally</span>
                         </button>
                       )}
 
-                      {(bill.tally_status === 'EXPORTED' || bill.tally_status === 'POSTED') && (
+                      {canUseTally && exported && (
                         <button
                           onClick={handleCompletePayment}
-                          className="flex-1 py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition flex items-center justify-center gap-2 shadow-xs cursor-pointer"
+                          className="flex-1 min-h-[46px] px-4 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-sm font-semibold whitespace-nowrap transition flex items-center justify-center gap-2 shadow-xs cursor-pointer"
                         >
                           <CheckCircle2 className="w-4 h-4" />
-                          <span>Mark Paid & Close</span>
+                          <span>Mark as paid</span>
                         </button>
                       )}
                     </div>
@@ -543,28 +523,28 @@ export const BillDetailDrawer: React.FC<BillDetailDrawerProps> = ({
               </div>
 
               {/* Comprehensive Chronological Bill History / Audit Trail */}
-              <div className="bg-slate-50/80 border border-slate-200/90 rounded-2xl p-5 space-y-4 shadow-2xs">
+              <div className="border border-slate-200 rounded-2xl p-4 space-y-4 shadow-2xs">
                 <div className="flex items-center justify-between border-b border-slate-200/70 pb-3">
                   <div className="flex items-center gap-2">
                     <History className="w-4 h-4 text-sky-600" />
                     <div>
-                      <h3 className="text-xs font-black text-slate-900 uppercase tracking-wider">
-                        Bill History / Audit Trail
+                      <h3 className="text-base font-semibold text-slate-900">
+                        History
                       </h3>
-                      <p className="text-[10px] text-slate-400 font-medium">
-                        Chronological history of all ERP and DFR actions
+                      <p className="text-[11px] text-slate-400 font-medium">
+                        The ERP does not give the time of each approval step
                       </p>
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-sky-100 text-sky-800 border border-sky-200">
-                      {dfrService.getBillAuditHistory(bill.header_id).length} Event{dfrService.getBillAuditHistory(bill.header_id).length !== 1 ? 's' : ''}
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-sky-100 text-sky-800 border border-sky-200">
+                      {history.length} Event{history.length !== 1 ? 's' : ''}
                     </span>
                   </div>
                 </div>
 
-                <div className="relative pl-6 space-y-3.5 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200 max-h-[380px] overflow-y-auto pr-1">
-                  {dfrService.getBillAuditHistory(bill.header_id).map((entry, idx) => {
+                <div className="relative pl-6 space-y-3.5 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200 lg:max-h-[380px] lg:overflow-y-auto lg:pr-1">
+                  {history.map((entry, idx) => {
                     const actionLabel = entry.action_label || formatAuditActionLabel(entry.action);
                     const isErp = entry.source === 'ERP';
                     const isRejected = entry.action === 'REJECTED' || (entry.action_label || '').toLowerCase().includes('reject');
@@ -616,12 +596,11 @@ export const BillDetailDrawer: React.FC<BillDetailDrawerProps> = ({
                           {/* Row 1: Time, User, Action, Source */}
                           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
                             <div className="flex items-center gap-2">
-                              <span
-                                className="font-mono text-xs font-black text-slate-900 bg-slate-100 px-2 py-0.5 rounded-md"
-                                title={formatAuditDateTimeDisplay(entry.timestamp)}
-                              >
-                                {formatAuditTimeOnly(entry.timestamp || entry.time)}
-                              </span>
+                              {auditEntryTime(entry) && (
+                                <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold tabular-nums">
+                                  {auditEntryTime(entry)}
+                                </span>
+                              )}
                               <span className="text-xs font-black text-slate-900 uppercase">
                                 {entry.user_name || 'SYSTEM'}
                               </span>
@@ -634,7 +613,7 @@ export const BillDetailDrawer: React.FC<BillDetailDrawerProps> = ({
                                 {actionLabel}
                               </span>
                               <span
-                                className={`px-1.5 py-0.5 rounded text-[10px] font-black uppercase tracking-wider border ${
+                                className={`px-1.5 py-0.5 rounded text-[11px] font-black uppercase tracking-wider border ${
                                   isErp
                                     ? 'bg-purple-50 text-purple-700 border-purple-200'
                                     : 'bg-sky-50 text-sky-700 border-sky-200'
@@ -668,8 +647,8 @@ export const BillDetailDrawer: React.FC<BillDetailDrawerProps> = ({
                               )}
                             </div>
 
-                            <span className="text-[10px] text-slate-400 font-mono">
-                              {formatAuditDateOnly(entry.timestamp || entry.date)}
+                            <span className="text-[11px] text-slate-400 font-mono">
+                              {auditEntryDate(entry)}
                             </span>
                           </div>
 
@@ -699,7 +678,7 @@ export const BillDetailDrawer: React.FC<BillDetailDrawerProps> = ({
 
         {/* Confirmation Modal for Mark as Filed */}
         {showFilingConfirm && (
-          <div className="fixed inset-0 z-60 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="modal-overlay z-[60]">
             <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-150">
               <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto shadow-inner">
                 <FolderCheck className="w-6 h-6" />
@@ -729,13 +708,13 @@ export const BillDetailDrawer: React.FC<BillDetailDrawerProps> = ({
               <div className="flex items-center gap-2 pt-2">
                 <button
                   onClick={() => setShowFilingConfirm(false)}
-                  className="flex-1 py-2.5 px-4 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold text-xs transition cursor-pointer"
+                  className="flex-1 min-h-[46px] px-4 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold text-xs transition cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={handleConfirmFiling}
-                  className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition shadow-xs cursor-pointer flex items-center justify-center gap-1.5"
+                  className="flex-1 min-h-[46px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition shadow-xs cursor-pointer flex items-center justify-center gap-1.5"
                 >
                   <FolderCheck className="w-4 h-4" />
                   <span>Confirm Filing</span>
@@ -747,7 +726,7 @@ export const BillDetailDrawer: React.FC<BillDetailDrawerProps> = ({
 
         {/* Confirmation Modal for Revoke / Undo Filing */}
         {showRevokeFilingConfirm && (
-          <div className="fixed inset-0 z-60 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="modal-overlay z-[60]">
             <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4 animate-in zoom-in-95 duration-150">
               <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto shadow-inner">
                 <RotateCcw className="w-6 h-6" />
@@ -777,13 +756,13 @@ export const BillDetailDrawer: React.FC<BillDetailDrawerProps> = ({
               <div className="flex items-center gap-2 pt-2">
                 <button
                   onClick={() => setShowRevokeFilingConfirm(false)}
-                  className="flex-1 py-2.5 px-4 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold text-xs transition cursor-pointer"
+                  className="flex-1 min-h-[46px] px-4 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700 font-bold text-xs transition cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={handleConfirmRevokeFiling}
-                  className="flex-1 py-2.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs transition shadow-xs cursor-pointer flex items-center justify-center gap-1.5"
+                  className="flex-1 min-h-[46px] px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs transition shadow-xs cursor-pointer flex items-center justify-center gap-1.5"
                 >
                   <RotateCcw className="w-4 h-4" />
                   <span>Confirm Revoke</span>

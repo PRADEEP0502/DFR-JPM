@@ -9,11 +9,12 @@ import {
   Tags,
   FileText,
   GitFork,
+  Route,
   Settings,
   LogOut,
-  Shield,
+  Menu,
   X,
-  ChevronLeft,
+  LucideIcon,
 } from 'lucide-react';
 import { DfrUser } from '../../types/dfr';
 import { isTallyTrackerAuthorized, isAdminSettingsAuthorized } from '../../services/authService';
@@ -31,194 +32,198 @@ export type ViewTab =
   | 'reports'
   | 'settings';
 
-interface SidebarProps {
+interface NavItem {
+  id: ViewTab;
+  label: string;
+  short?: string;
+  icon: LucideIcon;
+}
+
+export const NAV_ITEMS: NavItem[] = [
+  { id: 'dashboard', label: 'Dashboard', short: 'Home', icon: LayoutDashboard },
+  { id: 'register', label: 'Bill Register', short: 'Bills', icon: FileSpreadsheet },
+  { id: 'critical', label: 'Critical (A-10)', short: 'Critical', icon: AlertTriangle },
+  { id: 'by_holder', label: 'By Holder', short: 'Holders', icon: Users },
+  { id: 'tally', label: 'Tally Tracker', short: 'Tally', icon: Calculator },
+  { id: 'filing', label: 'Filing', icon: FolderCheck },
+  { id: 'reports', label: 'Reports / Export', short: 'Reports', icon: FileText },
+  { id: 'labels', label: 'Labels Manager', short: 'Labels', icon: Tags },
+  { id: 'category_mapping', label: 'Category Mappings', short: 'Categories', icon: GitFork },
+  { id: 'process_flow', label: 'Process Flow', icon: Route },
+  { id: 'settings', label: 'Admin Settings', short: 'Settings', icon: Settings },
+];
+
+const allowedItems = (user: DfrUser) =>
+  NAV_ITEMS.filter(
+    i =>
+      (i.id !== 'tally' || isTallyTrackerAuthorized(user)) &&
+      (i.id !== 'settings' || isAdminSettingsAuthorized(user))
+  );
+
+interface NavProps {
   currentTab: ViewTab;
   onSelectTab: (tab: ViewTab) => void;
   criticalCount: number;
   currentUser: DfrUser;
   onLogout: () => void;
-  isOpen: boolean;
-  onToggle: () => void;
-  onClose: () => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({
+const NAV_GROUPS: { title: string; ids: ViewTab[] }[] = [
+  { title: 'Overview', ids: ['dashboard', 'register', 'critical', 'by_holder'] },
+  { title: 'Accounts', ids: ['tally', 'filing', 'reports'] },
+  { title: 'Setup', ids: ['labels', 'category_mapping', 'process_flow', 'settings'] },
+];
+
+/** Desktop navigation */
+export const Sidebar: React.FC<NavProps & { isOpen: boolean }> = ({
   currentTab,
   onSelectTab,
   criticalCount,
   currentUser,
   onLogout,
-  isOpen = true,
-  onToggle,
-  onClose,
+  isOpen,
 }) => {
-  const canAccessSettings = isAdminSettingsAuthorized(currentUser);
-  const canAccessTally = isTallyTrackerAuthorized(currentUser);
-
-  const menuItems = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'register', label: 'Bill Register', icon: FileSpreadsheet },
-    {
-      id: 'critical',
-      label: 'Critical (A-10)',
-      icon: AlertTriangle,
-      badge: criticalCount > 0 ? criticalCount : undefined,
-      badgeColor: 'bg-red-500 text-white animate-pulse',
-    },
-    { id: 'by_holder', label: 'By Holder', icon: Users },
-    ...(canAccessTally
-      ? [{ id: 'tally', label: 'Tally Tracker', icon: Calculator }]
-      : []),
-    { id: 'filing', label: 'Filing', icon: FolderCheck },
-    { id: 'process_flow', label: 'Process Flow', icon: GitFork },
-    { id: 'labels', label: 'Labels Manager', icon: Tags },
-    { id: 'category_mapping', label: 'Category Mappings', icon: GitFork },
-    { id: 'reports', label: 'Reports / Export', icon: FileText },
-    ...(canAccessSettings
-      ? [
-          {
-            id: 'settings',
-            label: 'Admin Settings',
-            icon: Settings,
-          },
-        ]
-      : []),
-  ];
-
-  const handleItemClick = (tabId: ViewTab) => {
-    onSelectTab(tabId);
-    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-      onClose();
-    }
-  };
-
-  const sidebarContent = (
-    <div className="flex flex-col h-full bg-white w-64 select-none">
-      {/* Brand Header */}
-      <div className="p-3.5 sm:p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/80 shrink-0">
-        <div className="flex items-center gap-2.5 overflow-hidden">
-          <img
-            src="/jpm_logo.jpg"
-            alt="Junior Processing Mill Logo"
-            className="w-10 h-10 rounded-full object-cover border-2 border-red-500/80 shadow-md p-0.5 bg-white shrink-0"
-          />
-          <div className="overflow-hidden min-w-0">
-            <h1 className="font-extrabold text-slate-900 text-sm tracking-tight leading-tight truncate">
-              Junior Processing Mill
-            </h1>
-            <p className="text-[11px] text-red-600 font-bold tracking-tight truncate">DFR Bill Flow Register</p>
-          </div>
+  const items = allowedItems(currentUser);
+  return (
+    <aside className={`${isOpen ? 'hidden lg:flex' : 'hidden'} h-full w-64 shrink-0 flex-col border-r border-slate-200 bg-white uppercase print:hidden`}>
+      <div className="flex h-16 shrink-0 items-center gap-3 border-b border-slate-200 px-4">
+        <img src="/jpm_logo.jpg" alt="" className="h-10 w-10 shrink-0 rounded-full bg-white object-cover" />
+        <div className="min-w-0">
+          <p className="whitespace-nowrap text-[12.5px] font-bold leading-5 tracking-tight text-slate-900">Junior Processing Mill</p>
+          <p className="truncate text-[11px] font-medium tracking-wider text-slate-500">Bill Flow Register</p>
         </div>
-
-        {/* Close / Collapse Button */}
+      </div>
+      <nav className="flex-1 space-y-4 overflow-y-auto px-3 py-4">
+        {NAV_GROUPS.map(group => (
+          <div key={group.title}>
+            <p className="mb-1 px-3 text-[11px] font-semibold tracking-widest text-slate-500">{group.title}</p>
+            {items
+              .filter(item => group.ids.includes(item.id))
+              .map(({ id, label, icon: Icon }) => {
+                const active = currentTab === id;
+                return (
+                  <button
+                    key={id}
+                    onClick={() => onSelectTab(id)}
+                    aria-current={active ? 'page' : undefined}
+                    className={`flex min-h-[40px] w-full items-center gap-3 rounded-lg px-3 text-[13px] uppercase tracking-wide transition ${
+                      active ? 'bg-sky-50 font-semibold text-sky-800' : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
+                  >
+                    <Icon className={`h-[18px] w-[18px] shrink-0 ${active ? 'text-sky-700' : 'text-slate-400'}`} />
+                    <span className="flex-1 whitespace-nowrap text-left">{label}</span>
+                    {id === 'critical' && criticalCount > 0 && (
+                      <span className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-semibold text-white">{criticalCount}</span>
+                    )}
+                  </button>
+                );
+              })}
+          </div>
+        ))}
+      </nav>
+      <div className="flex shrink-0 items-center gap-3 border-t border-slate-200 p-3">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-800 text-sm font-semibold text-white">
+          {currentUser.full_name.charAt(0)}
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[13px] font-semibold text-slate-900">{currentUser.full_name.replace(/_/g, ' ')}</p>
+          <p className="truncate text-[11px] tracking-wide text-slate-500">{currentUser.department}</p>
+        </div>
         <button
-          onClick={onClose}
-          className="p-1.5 rounded-xl bg-slate-200/80 hover:bg-slate-300 text-slate-600 hover:text-slate-900 flex items-center justify-center transition cursor-pointer shrink-0 shadow-2xs active:scale-95"
-          title="Close / Collapse sidebar"
-          aria-label="Close sidebar"
+          onClick={onLogout}
+          aria-label="Log out"
+          title="Log out"
+          className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600"
         >
-          <ChevronLeft className="w-4 h-4 hidden lg:block" />
-          <X className="w-4 h-4 lg:hidden" />
+          <LogOut className="h-4 w-4" />
         </button>
       </div>
-
-      {/* Navigation Links */}
-      <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-        <div className="px-3 py-2 text-[11px] font-bold tracking-wider text-slate-400 uppercase">
-          Navigation
-        </div>
-        {menuItems.map(item => {
-          const Icon = item.icon;
-          const isActive = currentTab === item.id;
-          return (
-            <button
-              key={item.id}
-              onClick={() => handleItemClick(item.id as ViewTab)}
-              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 touch-manipulation min-h-[44px] cursor-pointer ${
-                isActive
-                  ? 'bg-sky-50 text-sky-700 border border-sky-200/80 font-bold shadow-xs'
-                  : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 active:bg-slate-200/60'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <Icon className={`w-4 h-4 ${isActive ? 'text-sky-600' : 'text-slate-400'}`} />
-                <span>{item.label}</span>
-              </div>
-              {item.badge !== undefined && (
-                <span
-                  className={`px-2 py-0.5 text-xs font-bold rounded-full ${item.badgeColor}`}
-                >
-                  {item.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* Authenticated User Profile & Logout */}
-      <div className="p-3 border-t border-slate-200/80 bg-slate-50/70 space-y-2 shrink-0">
-        <div className="flex items-center justify-between p-2 bg-white border border-slate-200 rounded-xl shadow-xs">
-          <div className="flex items-center gap-2.5 overflow-hidden">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-sky-500 to-indigo-600 text-white font-black flex items-center justify-center text-xs shrink-0 shadow-xs">
-              {currentUser.full_name.charAt(0)}
-            </div>
-            <div className="overflow-hidden">
-              <span className="font-black text-slate-900 text-xs truncate block">
-                {currentUser.full_name}
-              </span>
-              <span className="text-[10px] text-slate-500 font-bold uppercase truncate block">
-                {currentUser.department} • {currentUser.role}
-              </span>
-            </div>
-          </div>
-
-          <button
-            onClick={onLogout}
-            title="Log out"
-            className="p-1.5 rounded-lg bg-slate-100 text-slate-500 hover:text-red-600 hover:bg-red-50 transition shrink-0 cursor-pointer"
-            aria-label="Logout"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="text-center">
-          <span className="text-[10px] font-semibold text-slate-400">
-            DFR Enterprise v2.5 • Live ERP
-          </span>
-        </div>
-      </div>
-    </div>
+    </aside>
   );
+};
+
+/** Phone and tablet navigation: four main tabs plus a "More" sheet */
+export const BottomNav: React.FC<NavProps & { moreOpen: boolean; onMoreChange: (open: boolean) => void }> = ({
+  currentTab,
+  onSelectTab,
+  criticalCount,
+  currentUser,
+  onLogout,
+  moreOpen,
+  onMoreChange,
+}) => {
+  const items = allowedItems(currentUser);
+  const fourth: ViewTab = isTallyTrackerAuthorized(currentUser) ? 'tally' : 'by_holder';
+  const mainIds: ViewTab[] = ['dashboard', 'register', 'critical', fourth];
+  const main = mainIds.map(id => items.find(i => i.id === id)!);
+  const rest = items.filter(i => !mainIds.includes(i.id));
+  const inRest = rest.some(i => i.id === currentTab);
+
+  const tabClass = (active: boolean) =>
+    `relative flex min-h-[56px] flex-1 flex-col items-center justify-center gap-0.5 text-[11px] uppercase ${
+      active ? 'font-semibold text-sky-700' : 'font-medium text-slate-500'
+    }`;
 
   return (
     <>
-      {/* Desktop Collapsible Sidebar */}
-      <aside
-        className={`hidden lg:flex flex-col h-screen shrink-0 bg-white border-r border-slate-200/90 selection:bg-sky-500 shadow-sm z-30 transition-all duration-300 ease-in-out overflow-hidden ${
-          isOpen ? 'w-64 opacity-100' : 'w-0 opacity-0 border-r-0 pointer-events-none'
-        }`}
-      >
-        <div className="w-64 h-full flex flex-col shrink-0">
-          {sidebarContent}
-        </div>
-      </aside>
-
-      {/* Mobile / Tablet Slide-over Drawer Backdrop */}
-      {isOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs lg:hidden animate-in fade-in duration-200"
-          onClick={onClose}
-        >
-          <div
-            className="w-72 max-w-[85vw] h-full shadow-2xl animate-in slide-in-from-left duration-200"
-            onClick={e => e.stopPropagation()}
-          >
-            {sidebarContent}
+      {moreOpen && (
+        <div className="modal-overlay z-30 lg:hidden" onClick={() => onMoreChange(false)}>
+          <div className="w-full max-w-lg bg-white pb-[calc(72px+env(safe-area-inset-bottom))]" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center gap-3 border-b border-slate-100 p-4">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-800 font-semibold text-white">
+                {currentUser.full_name.charAt(0)}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-semibold text-slate-900">{currentUser.full_name.replace(/_/g, ' ')}</p>
+                <p className="truncate text-sm text-slate-500">{currentUser.department}</p>
+              </div>
+              <button
+                onClick={onLogout}
+                className="flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-semibold uppercase text-red-600 active:bg-red-50"
+              >
+                <LogOut className="h-4 w-4" /> Log out
+              </button>
+            </div>
+            <nav className="grid grid-cols-3 gap-2 p-4">
+              {rest.map(({ id, label, short, icon: Icon }) => (
+                <button
+                  key={id}
+                  onClick={() => onSelectTab(id)}
+                  aria-label={label}
+                  className={`flex min-h-[84px] flex-col items-center justify-center gap-2 rounded-2xl border p-2 text-center text-xs font-semibold uppercase active:bg-slate-100 ${
+                    currentTab === id ? 'border-sky-300 bg-sky-50 text-sky-800' : 'border-slate-200 text-slate-700'
+                  }`}
+                >
+                  <Icon className="h-6 w-6 text-sky-700" />
+                  {short || label}
+                </button>
+              ))}
+            </nav>
           </div>
         </div>
       )}
+      <nav className="z-40 flex shrink-0 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden print:hidden">
+        {main.map(({ id, label, short, icon: Icon }) => {
+          const active = currentTab === id && !moreOpen;
+          return (
+            <button key={id} onClick={() => onSelectTab(id)} aria-label={label} aria-current={active ? 'page' : undefined} className={tabClass(active)}>
+              <span className="relative">
+                <Icon className="h-[22px] w-[22px]" />
+                {id === 'critical' && criticalCount > 0 && (
+                  <span className="absolute -right-3 -top-1.5 min-w-[18px] rounded-full bg-red-600 px-1 text-center text-[11px] font-semibold leading-[18px] text-white">
+                    {criticalCount > 99 ? '99+' : criticalCount}
+                  </span>
+                )}
+              </span>
+              {short || label}
+            </button>
+          );
+        })}
+        <button onClick={() => onMoreChange(!moreOpen)} aria-label="More" aria-expanded={moreOpen} className={tabClass(moreOpen || inRest)}>
+          {moreOpen ? <X className="h-[22px] w-[22px]" /> : <Menu className="h-[22px] w-[22px]" />}
+          More
+        </button>
+      </nav>
     </>
   );
 };

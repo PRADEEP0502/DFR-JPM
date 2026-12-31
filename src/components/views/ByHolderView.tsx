@@ -1,3 +1,5 @@
+import { PageHeader } from '../ui/PageHeader';
+import { DataTable } from '../ui/DataTable';
 import React, { useMemo } from 'react';
 import {
   Users,
@@ -121,69 +123,17 @@ export const ByHolderView: React.FC<ByHolderViewProps> = ({
   };
 
   return (
-    <div className="space-y-5 sm:space-y-6 pb-16 max-w-full overflow-hidden text-slate-900 font-sans">
-      {/* Top Executive Banner (Optimized for Tablet & Desktop) */}
-      <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-r from-slate-900 via-sky-950 to-slate-900 p-5 sm:p-6 md:p-7 text-white shadow-2xl border border-sky-500/20 flex flex-col xl:flex-row xl:items-center justify-between gap-5 sm:gap-6">
-        {/* Banner Left: Icon + Title */}
-        <div className="relative z-10 flex items-center gap-3.5 sm:gap-4 min-w-0">
-          <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-400 shrink-0 shadow-lg shadow-sky-500/20">
-            <Users className="w-6 h-6 sm:w-7 sm:h-7" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl md:text-3xl font-black tracking-tight leading-tight whitespace-normal">
-              Pending Bills by Current Holder
-            </h1>
-          </div>
-        </div>
-
-        {/* Banner Right: 4 Executive Badges in Responsive Grid */}
-        <div className="relative z-10 grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 shrink-0">
-          <div className="bg-slate-800/80 backdrop-blur border border-slate-700/80 px-3.5 sm:px-4 py-2.5 rounded-2xl shadow-xs">
-            <span className="text-[10px] text-slate-400 uppercase font-extrabold tracking-wider block">
-              Custodians
-            </span>
-            <p className="text-lg sm:text-xl font-black text-white font-mono mt-0.5">
-              {sortedUserWorkload.length}
-            </p>
-          </div>
-
-          <div
-            onClick={() => onSelectTab?.('register')}
-            className="bg-slate-800/80 hover:bg-slate-800 backdrop-blur border border-slate-700/80 hover:border-sky-500/50 px-3.5 sm:px-4 py-2.5 rounded-2xl shadow-xs cursor-pointer transition active:scale-95"
-          >
-            <span className="text-[10px] text-sky-400 uppercase font-extrabold tracking-wider block">
-              Pending Bills
-            </span>
-            <p className="text-lg sm:text-xl font-black text-sky-400 font-mono mt-0.5">
-              {totalPendingBills}
-            </p>
-          </div>
-
-          <div
-            onClick={() => onSelectTab?.('register')}
-            className="bg-slate-800/80 hover:bg-slate-800 backdrop-blur border border-slate-700/80 hover:border-emerald-500/50 px-3.5 sm:px-4 py-2.5 rounded-2xl shadow-xs cursor-pointer transition active:scale-95"
-          >
-            <span className="text-[10px] text-emerald-400 uppercase font-extrabold tracking-wider block">
-              Exposure Value
-            </span>
-            <p className="text-lg sm:text-xl font-black text-emerald-400 font-mono mt-0.5">
-              ₹{(totalExposureAmount / 100000).toFixed(2)}L
-            </p>
-          </div>
-
-          <div
-            onClick={() => onSelectTab?.('critical')}
-            className="bg-slate-800/80 hover:bg-slate-800 backdrop-blur border border-slate-700/80 hover:border-rose-500/50 px-3.5 sm:px-4 py-2.5 rounded-2xl shadow-xs cursor-pointer transition active:scale-95"
-          >
-            <span className="text-[10px] text-rose-400 uppercase font-extrabold tracking-wider block">
-              Critical (A-10)
-            </span>
-            <p className="text-lg sm:text-xl font-black text-rose-400 font-mono mt-0.5">
-              {totalCriticalBills}
-            </p>
-          </div>
-        </div>
-      </div>
+    <div className="space-y-5 sm:space-y-6 max-w-full overflow-hidden text-slate-900 font-sans">
+      <PageHeader
+        title="By Holder"
+        subtitle="Pending bills with each person or department."
+        stats={[
+          { label: 'Holders', value: sortedUserWorkload.length },
+          { label: 'Pending bills', value: totalPendingBills, onClick: () => onSelectTab?.('register') },
+          { label: 'Total value', value: `₹${(totalExposureAmount / 100000).toFixed(2)}L` },
+          { label: '10 days or more', value: totalCriticalBills, tone: 'red', onClick: () => onSelectTab?.('critical') },
+        ]}
+      />
 
       {/* Main Table Container: Clean, Compact 7-Column View */}
       <Card3D noTilt={true} glowColor="rgba(2, 132, 199, 0.15)" className="p-0 overflow-hidden border border-slate-200/90 shadow-md">
@@ -195,7 +145,7 @@ export const ByHolderView: React.FC<ByHolderViewProps> = ({
             </div>
             <div>
               <h2 className="text-sm sm:text-base font-black text-slate-900 uppercase tracking-wide">
-                Current Holder Leaderboard
+                Holders
               </h2>
               <p className="text-xs text-slate-500 font-medium hidden sm:block">
                 Click any row or &quot;View Bills&quot; to inspect bills in the Master Register
@@ -219,7 +169,7 @@ export const ByHolderView: React.FC<ByHolderViewProps> = ({
           <>
             {/* Desktop / Tablet View (7-Column Table) */}
             <div className="hidden sm:block overflow-x-auto">
-              <table className="w-full text-left text-xs min-w-[680px] border-collapse">
+              <DataTable className="w-full text-left text-xs min-w-[680px] border-collapse">
                 <thead className="bg-slate-100/95 text-slate-600 uppercase tracking-wider font-extrabold text-[11px] border-b border-slate-200 sticky top-0 z-10 backdrop-blur">
                   <tr>
                     {/* 1. Rank */}
@@ -270,14 +220,14 @@ export const ByHolderView: React.FC<ByHolderViewProps> = ({
                           {/* 2. Current Holder */}
                           <td className="py-3 px-3 sm:px-4 whitespace-nowrap">
                             <div className="flex items-center gap-2.5 sm:gap-3">
-                              <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white font-black flex items-center justify-center text-xs shadow-xs shrink-0 group-hover:from-sky-600 group-hover:to-indigo-700 transition-colors">
+                              <div className="w-8 h-8 rounded-xl bg-slate-800 text-white font-black flex items-center justify-center text-xs shadow-xs shrink-0 group-hover:from-sky-600 group-hover:to-indigo-700 transition-colors">
                                 {user.full_name.charAt(0)}
                               </div>
                               <div className="min-w-0">
                                 <span className="font-extrabold text-slate-900 text-sm tracking-tight block uppercase truncate group-hover:text-sky-700 transition-colors">
                                   {user.full_name}
                                 </span>
-                                <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider block truncate">
+                                <span className="text-[11px] text-slate-500 font-bold uppercase tracking-wider block truncate">
                                   {user.role}
                                 </span>
                               </div>
@@ -302,7 +252,7 @@ export const ByHolderView: React.FC<ByHolderViewProps> = ({
                               <span className="text-sm font-black text-emerald-600 font-mono tracking-tight block">
                                 {formatAmountK(totalAmount)}
                               </span>
-                              <span className="text-[10px] text-slate-400 font-semibold block">
+                              <span className="text-[11px] text-slate-400 font-semibold block">
                                 ₹{totalAmount.toLocaleString('en-IN')}
                               </span>
                             </div>
@@ -316,7 +266,7 @@ export const ByHolderView: React.FC<ByHolderViewProps> = ({
                               <span
                                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-black font-mono border shadow-2xs ${
                                   oldestAge >= 10
-                                    ? 'bg-red-500/10 text-red-700 border-red-300 ring-1 ring-red-400/20 animate-pulse'
+                                    ? 'bg-red-500/10 text-red-700 border-red-300 ring-1 ring-red-400/20'
                                     : oldestAge >= 5
                                     ? 'bg-amber-500/10 text-amber-800 border-amber-300'
                                     : 'bg-emerald-50 text-emerald-700 border-emerald-200'
@@ -331,7 +281,7 @@ export const ByHolderView: React.FC<ByHolderViewProps> = ({
                           {/* 6. Critical A-10 Count */}
                           <td className="py-3 px-3 sm:px-4 whitespace-nowrap">
                             {criticalCount > 0 ? (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-red-500 text-white text-xs font-black shadow-xs shadow-red-500/20 animate-pulse">
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-red-500 text-white text-xs font-black shadow-xs shadow-red-500/20">
                                 <AlertOctagon className="w-3.5 h-3.5 shrink-0" />
                                 <span>{criticalCount}</span>
                               </span>
@@ -361,7 +311,7 @@ export const ByHolderView: React.FC<ByHolderViewProps> = ({
                     }
                   )}
                 </tbody>
-              </table>
+              </DataTable>
             </div>
 
             {/* Mobile View: Compact Responsive List */}
@@ -396,7 +346,7 @@ export const ByHolderView: React.FC<ByHolderViewProps> = ({
                             <h3 className="font-black text-slate-900 text-sm uppercase truncate">
                               {user.full_name}
                             </h3>
-                            <span className="text-[10px] text-slate-500 font-bold uppercase block">
+                            <span className="text-[11px] text-slate-500 font-bold uppercase block">
                               {user.role}
                             </span>
                           </div>
@@ -417,7 +367,7 @@ export const ByHolderView: React.FC<ByHolderViewProps> = ({
 
                       <div className="grid grid-cols-4 gap-1.5 text-center pt-1 border-t border-slate-100">
                         <div className="bg-slate-50 p-2 rounded-xl border border-slate-100">
-                          <span className="text-[9px] text-slate-400 font-extrabold uppercase block">
+                          <span className="text-[11px] text-slate-400 font-extrabold uppercase block">
                             Bills
                           </span>
                           <span className="text-xs font-black text-slate-900 font-mono mt-0.5 block">
@@ -426,7 +376,7 @@ export const ByHolderView: React.FC<ByHolderViewProps> = ({
                         </div>
 
                         <div className="bg-slate-50 p-2 rounded-xl border border-slate-100">
-                          <span className="text-[9px] text-slate-400 font-extrabold uppercase block">
+                          <span className="text-[11px] text-slate-400 font-extrabold uppercase block">
                             Amount
                           </span>
                           <span className="text-xs font-black text-emerald-600 font-mono mt-0.5 block">
@@ -437,13 +387,13 @@ export const ByHolderView: React.FC<ByHolderViewProps> = ({
                         <div
                           className={`p-2 rounded-xl border ${
                             oldestAge >= 10
-                              ? 'bg-red-50 text-red-700 border-red-200 font-black animate-pulse'
+                              ? 'bg-red-50 text-red-700 border-red-200 font-black'
                               : oldestAge >= 5
                               ? 'bg-amber-50 text-amber-800 border-amber-200 font-bold'
                               : 'bg-slate-50 text-slate-700 border-slate-100'
                           }`}
                         >
-                          <span className="text-[9px] text-slate-400 font-extrabold uppercase block">
+                          <span className="text-[11px] text-slate-400 font-extrabold uppercase block">
                             Max Age
                           </span>
                           <span className="text-xs font-black font-mono mt-0.5 block">
@@ -454,12 +404,12 @@ export const ByHolderView: React.FC<ByHolderViewProps> = ({
                         <div
                           className={`p-2 rounded-xl border ${
                             criticalCount > 0
-                              ? 'bg-red-500 text-white border-red-500 font-black animate-pulse'
+                              ? 'bg-red-500 text-white border-red-500 font-black'
                               : 'bg-slate-50 text-slate-400 border-slate-100'
                           }`}
                         >
                           <span
-                            className={`text-[9px] font-extrabold uppercase block ${
+                            className={`text-[11px] font-extrabold uppercase block ${
                               criticalCount > 0 ? 'text-white/80' : 'text-slate-400'
                             }`}
                           >

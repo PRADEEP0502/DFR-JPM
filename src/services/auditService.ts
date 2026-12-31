@@ -143,17 +143,96 @@ export interface AuditLogMeta {
   previous_value?: string;
   new_value?: string;
   action_label?: string;
+  precision?: 'date' | 'none';
 }
+
+/** Time to show for an entry. Never shows a time that was not actually recorded. */
+export const auditEntryTime = (e: AuditLogEntry): string =>
+  e.precision ? '' : formatAuditTimeOnly(e.timestamp || e.time);
+
+export const auditEntryDate = (e: AuditLogEntry): string =>
+  e.precision === 'none' ? 'Date not in ERP' : formatAuditDateOnly(e.timestamp || e.date);
+
+type Fetcher = (path: string, init?: RequestInit) => Promise<Response>;
 
 class AuditService {
   private logs: AuditLogEntry[] = [];
+  /** User actions stored on the server, shared by all devices */
+  private serverLogs = new Map<number, AuditLogEntry>();
+  private fetcher: Fetcher | null = null;
   private eventSignatures: Set<string> = new Set();
   private listeners: Array<() => void> = [];
 
   constructor() {
     this.loadState();
-    if (this.logs.length === 0) {
-      this.seedInitialLogs();
+  }
+
+  /** Set by authService (avoids a circular import) */
+  public setFetcher(f: Fetcher) {
+    this.fetcher = f;
+  }
+
+  private addServerLogs(rows: any[]) {
+    for (const r of rows) {
+      const m = r.meta || {};
+      this.serverLogs.set(r.id, {
+        ...m,
+        id: r.id,
+        header_id: r.header_id ?? undefined,
+        user_id: r.user_id,
+        user_name: r.user_name,
+        user_role: r.user_role,
+        action: r.action,
+        action_label: m.action_label || formatAuditActionLabel(r.action),
+        details: r.details,
+        source: 'DFR',
+        timestamp: r.timestamp,
+        date: formatAuditDateOnly(r.timestamp),
+        time: formatAuditTimeOnly(r.timestamp),
+      });
+    }
+    this.notify();
+  }
+
+  private async fetchServerLogs(path: string) {
+    if (!this.fetcher) return;
+    try {
+      const res = await this.fetcher(path);
+      const data = await res.json();
+      if (res.ok && Array.isArray(data.logs)) this.addServerLogs(data.logs);
+    } catch {
+      // offline: keep what is already loaded
+    }
+  }
+
+  /** Recent activity of all users (executives only) */
+  public loadRecent() {
+    return this.fetchServerLogs('/api/audit-logs');
+  }
+
+  /** Actions taken on one bill by anyone */
+  public loadBill(headerId: number) {
+    return this.fetchServerLogs(`/api/bills/${headerId}/logs`);
+  }
+
+  private async push(entry: AuditLogEntry) {
+    if (!this.fetcher) return;
+    const { id, header_id, action, details, user_id, user_name, user_role, timestamp, date, time, ...meta } = entry;
+    try {
+      const res = await this.fetcher('/api/audit-logs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, details, header_id, meta }),
+      });
+      const data = await res.json();
+      if (res.ok && data.log) {
+        // The server copy replaces the local one
+        this.logs = this.logs.filter(l => l !== entry);
+        this.saveLogs();
+        this.addServerLogs([data.log]);
+      }
+    } catch {
+      // stays in the local log
     }
   }
 
@@ -169,6 +248,14 @@ class AuditService {
             )
             .map(l => ({
               ...l,
+              // Older versions saved calculated times for ERP steps as if they were real
+              precision:
+                l.precision ||
+                (l.source === 'ERP' && !(l.note || '').startsWith('ERP process stage progressed')
+                  ? l.action === 'BILL_RECEIVED'
+                    ? ('date' as const)
+                    : ('none' as const)
+                  : undefined),
               time: formatAuditTimeOnly(l.timestamp || l.time),
               date: formatAuditDateOnly(l.timestamp || l.date),
             }));
@@ -190,42 +277,6 @@ class AuditService {
         this.eventSignatures = new Set();
       }
     }
-  }
-
-  private seedInitialLogs() {
-    const now = new Date();
-    const t1 = new Date(now.getTime() - 86400000).toISOString();
-    const t2 = new Date(now.getTime() - 80000000).toISOString();
-
-    this.logs = [
-      {
-        id: 1,
-        user_id: 'user-010',
-        user_name: 'DFR_ADMIN',
-        user_role: 'ADMIN',
-        action: 'SETTINGS_UPDATE',
-        action_label: 'Settings Changed',
-        details: 'DFR enterprise system initialized with default operational user accounts',
-        source: 'DFR',
-        timestamp: t1,
-        date: formatAuditDateOnly(t1),
-        time: formatAuditTimeOnly(t1),
-      },
-      {
-        id: 2,
-        user_id: 'user-010',
-        user_name: 'DFR_ADMIN',
-        user_role: 'ADMIN',
-        action: 'CATEGORY_MAP_CREATE',
-        action_label: 'Settings Changed',
-        details: 'Configured initial intake routing rules for CHEMICAL, DYES, POLYBAG, MAINTENANCE, ELECTRICAL, STATIONARY, CLEANING PURPOSE',
-        source: 'DFR',
-        timestamp: t2,
-        date: formatAuditDateOnly(t2),
-        time: formatAuditTimeOnly(t2),
-      },
-    ];
-    this.saveLogs();
   }
 
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -283,7 +334,7 @@ class AuditService {
     }
 
     const timestamp = meta?.timestamp || new Date().toISOString();
-    const nextId = this.logs.length > 0 ? Math.max(...this.logs.map(l => l.id)) + 1 : 1;
+    const nextId = this.logs.reduce((max, l) => Math.max(max, l.id), 0) + 1;
 
     const entry: AuditLogEntry = {
       id: nextId,
@@ -310,10 +361,13 @@ class AuditService {
       time: meta?.timestamp ? formatAuditTimeOnly(meta.timestamp) : formatAuditTimeOnly(timestamp),
       previous_value: meta?.previous_value,
       new_value: meta?.new_value,
+      precision: meta?.precision,
     };
 
     this.logs.unshift(entry);
     this.saveLogs();
+    // Real user actions go to the server; events derived from ERP data are rebuilt on each device
+    if (entry.source === 'DFR' && !meta?.timestamp && user) this.push(entry);
     return entry;
   }
 
@@ -335,12 +389,14 @@ class AuditService {
   }
 
   public getLogs(): AuditLogEntry[] {
-    return [...this.logs];
+    return [...this.serverLogs.values(), ...this.logs].sort((a, b) => b.timestamp.localeCompare(a.timestamp));
   }
 
   public getLogsForBill(headerId: number): AuditLogEntry[] {
-    return this.logs
-      .filter(l => l.header_id === headerId)
+    const server = [...this.serverLogs.values()].filter(l => l.header_id === headerId);
+    // An export done in DFR has its own log entry; skip the one derived from the bill data
+    const exportedInDfr = server.some(l => l.action === 'TALLY_EXPORTED');
+    return [...server, ...this.logs.filter(l => l.header_id === headerId && !(exportedInDfr && l.action === 'TALLY_EXPORTED'))]
       .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
   }
 
@@ -351,7 +407,7 @@ class AuditService {
   }
 
   public exportCsv(filteredLogs?: AuditLogEntry[]): string {
-    const list = filteredLogs || this.logs;
+    const list = filteredLogs || this.getLogs();
     const headers = [
       'ID',
       'Timestamp',
@@ -378,9 +434,9 @@ class AuditService {
 
     const rows = list.map(l => [
       l.id,
-      `"${l.timestamp}"`,
-      `"${formatAuditDateOnly(l.timestamp || l.date)}"`,
-      `"${formatAuditTimeOnly(l.timestamp || l.time)}"`,
+      `"${l.precision ? '' : l.timestamp}"`,
+      `"${auditEntryDate(l)}"`,
+      `"${auditEntryTime(l)}"`,
       l.header_id || '',
       `"${(l.br_no || '').replace(/"/g, '""')}"`,
       `"${(l.bill_no || '').replace(/"/g, '""')}"`,

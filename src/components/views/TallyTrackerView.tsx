@@ -1,3 +1,5 @@
+import { PageHeader } from '../ui/PageHeader';
+import { DataTable } from '../ui/DataTable';
 import React, { useState, useMemo } from 'react';
 import {
   Calculator,
@@ -296,7 +298,7 @@ export const TallyTrackerView: React.FC<TallyTrackerViewProps> = ({
   }, [activeMonthData, historySearch]);
 
   const handleMarkTally = (headerId: number) => {
-    dfrService.markMovedToTally(headerId, currentUser.id, note);
+    dfrService.markMovedToTally(headerId, note);
     setSelectedHeaderId(null);
     setNote('');
     onRefresh();
@@ -530,64 +532,32 @@ export const TallyTrackerView: React.FC<TallyTrackerViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 pb-16 max-w-full overflow-hidden text-slate-900 font-sans">
-      {/* Top Header Banner */}
-      <div className="bg-gradient-to-r from-emerald-700 via-teal-800 to-slate-900 p-5 sm:p-6 rounded-2xl sm:rounded-3xl border border-emerald-500/80 text-white shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-start gap-3 sm:gap-4">
-          <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white text-emerald-700 flex items-center justify-center font-black shadow-lg shrink-0">
-            <Calculator className="w-7 h-7 sm:w-8 sm:h-8" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <h1 className="text-xl sm:text-2xl font-black tracking-tight">
-                Tally Posting & Completion Tracker
-              </h1>
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-400 text-emerald-950 border border-emerald-300">
-                Enterprise Accounts
-              </span>
-            </div>
-            <p className="text-xs sm:text-sm text-emerald-100/90 mt-1 font-medium">
-              Real-time pipeline tracking from ERP Selsoft to Tally software, year-wise historical analytics, and completion records
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <div className="bg-white/10 backdrop-blur border border-white/20 rounded-2xl px-5 py-2.5 text-left md:text-right shrink-0 shadow-xs">
-            <span className="text-[10px] text-emerald-200 font-extrabold uppercase tracking-wider block">
-              Awaiting Export Value
-            </span>
-            <p className="text-xl sm:text-2xl font-black text-white font-mono">
-              ₹{awaitingAmount.toLocaleString('en-IN')}
-            </p>
-          </div>
-        </div>
-      </div>
+    <div className="space-y-6 max-w-full overflow-hidden text-slate-900 font-sans">
+      <PageHeader title="Tally Tracker" subtitle="Bills waiting for Tally, already exported, and the monthly history." />
 
       {/* 3 Interactive Section Tabs */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+      <div className="grid grid-cols-3 gap-2 sm:gap-4">
         {/* Tab 1: Waiting for Tally */}
         <div
           onClick={() => setActiveTab('awaiting')}
-          className={`p-4 sm:p-5 rounded-2xl border transition cursor-pointer shadow-xs ${
+          className={`min-w-0 p-3 sm:p-5 rounded-2xl border transition cursor-pointer ${
             activeTab === 'awaiting'
               ? 'bg-emerald-50/90 border-emerald-400 ring-2 ring-emerald-500/20 shadow-md'
               : 'bg-white border-slate-200/90 hover:bg-slate-50'
           }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-black text-emerald-800 uppercase tracking-wider flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 text-emerald-600" />
-              1. Waiting for Tally
+            <span className="text-sm font-semibold text-emerald-800 flex items-center gap-1.5">
+              Waiting
             </span>
-            <span className="px-2.5 py-0.5 bg-emerald-100 text-emerald-800 font-extrabold rounded-full text-xs">
+            <span className="hidden sm:inline px-2.5 py-0.5 bg-emerald-100 text-emerald-800 font-extrabold rounded-full text-xs">
               {awaitingBills.length}
             </span>
           </div>
-          <p className="text-xl sm:text-2xl font-black text-slate-900 mt-2 font-mono">
+          <p className="truncate text-base sm:text-2xl font-bold text-slate-900 mt-1">
             ₹{(awaitingAmount / 100000).toFixed(2)}L
           </p>
-          <p className="text-[11px] text-slate-500 mt-1 font-medium">
+          <p className="hidden sm:block text-xs text-slate-500 mt-1">
             Active bills pending handover to Accounts / Tally
           </p>
         </div>
@@ -595,25 +565,24 @@ export const TallyTrackerView: React.FC<TallyTrackerViewProps> = ({
         {/* Tab 2: Exported to Tally */}
         <div
           onClick={() => setActiveTab('exported')}
-          className={`p-4 sm:p-5 rounded-2xl border transition cursor-pointer shadow-xs ${
+          className={`min-w-0 p-3 sm:p-5 rounded-2xl border transition cursor-pointer ${
             activeTab === 'exported'
               ? 'bg-indigo-50/90 border-indigo-400 ring-2 ring-indigo-500/20 shadow-md'
               : 'bg-white border-slate-200/90 hover:bg-slate-50'
           }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-black text-indigo-800 uppercase tracking-wider flex items-center gap-1.5">
-              <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600" />
-              2. Exported to Tally
+            <span className="text-sm font-semibold text-indigo-800 flex items-center gap-1.5">
+              Exported
             </span>
-            <span className="px-2.5 py-0.5 bg-indigo-100 text-indigo-800 font-extrabold rounded-full text-xs">
+            <span className="hidden sm:inline px-2.5 py-0.5 bg-indigo-100 text-indigo-800 font-extrabold rounded-full text-xs">
               {exportedBills.length}
             </span>
           </div>
-          <p className="text-xl sm:text-2xl font-black text-slate-900 mt-2 font-mono">
+          <p className="truncate text-base sm:text-2xl font-bold text-slate-900 mt-1">
             ₹{(exportedAmount / 100000).toFixed(2)}L
           </p>
-          <p className="text-[11px] text-slate-500 mt-1 font-medium">
+          <p className="hidden sm:block text-xs text-slate-500 mt-1">
             Completed & Exported bills pipeline
           </p>
         </div>
@@ -621,25 +590,24 @@ export const TallyTrackerView: React.FC<TallyTrackerViewProps> = ({
         {/* Tab 3: Year-wise Monthly Completion History */}
         <div
           onClick={() => setActiveTab('history')}
-          className={`p-4 sm:p-5 rounded-2xl border transition cursor-pointer shadow-xs ${
+          className={`min-w-0 p-3 sm:p-5 rounded-2xl border transition cursor-pointer ${
             activeTab === 'history'
               ? 'bg-sky-50/90 border-sky-400 ring-2 ring-sky-500/20 shadow-md'
               : 'bg-white border-slate-200/90 hover:bg-slate-50'
           }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-black text-sky-800 uppercase tracking-wider flex items-center gap-1.5">
-              <History className="w-3.5 h-3.5 text-sky-600" />
-              3. Monthly History
+            <span className="text-sm font-semibold text-sky-800 flex items-center gap-1.5">
+              Monthly
             </span>
-            <span className="px-2.5 py-0.5 bg-sky-100 text-sky-800 font-extrabold rounded-full text-xs">
+            <span className="hidden sm:inline px-2.5 py-0.5 bg-sky-100 text-sky-800 font-extrabold rounded-full text-xs">
               FY {selectedFy}
             </span>
           </div>
-          <p className="text-xl sm:text-2xl font-black text-slate-900 mt-2 font-mono">
+          <p className="truncate text-base sm:text-2xl font-bold text-slate-900 mt-1">
             {fyTotalCount} Bills
           </p>
-          <p className="text-[11px] text-slate-500 mt-1 font-medium">
+          <p className="hidden sm:block text-xs text-slate-500 mt-1">
             April to March Year-wise Monthly Analytics
           </p>
         </div>
@@ -649,7 +617,7 @@ export const TallyTrackerView: React.FC<TallyTrackerViewProps> = ({
       {/* SECTION 1: AWAITING TALLY EXPORT LIST */}
       {/* ========================================================================= */}
       {activeTab === 'awaiting' && (
-        <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl overflow-hidden shadow-xs space-y-4 p-4 sm:p-5">
+        <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-2xl overflow-hidden shadow-xs space-y-4 p-4 sm:p-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
             <div>
               <h2 className="text-base font-black text-slate-900 flex items-center gap-2">
@@ -674,7 +642,7 @@ export const TallyTrackerView: React.FC<TallyTrackerViewProps> = ({
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs min-w-[950px]">
+            <DataTable className="w-full text-left text-xs min-w-[950px]">
               <thead className="bg-slate-100/90 text-slate-700 uppercase tracking-wider font-bold border-b border-slate-200">
                 <tr>
                   <th className="py-3 px-4 whitespace-nowrap">Header ID</th>
@@ -718,7 +686,7 @@ export const TallyTrackerView: React.FC<TallyTrackerViewProps> = ({
                         ₹{b.amount.toLocaleString('en-IN')}
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase whitespace-nowrap bg-amber-100 text-amber-800 border border-amber-200">
+                        <span className="px-2.5 py-1 rounded-full text-[11px] font-black uppercase whitespace-nowrap bg-amber-100 text-amber-800 border border-amber-200">
                           WAITING
                         </span>
                       </td>
@@ -762,7 +730,7 @@ export const TallyTrackerView: React.FC<TallyTrackerViewProps> = ({
                   ))
                 )}
               </tbody>
-            </table>
+            </DataTable>
           </div>
         </div>
       )}
@@ -773,14 +741,14 @@ export const TallyTrackerView: React.FC<TallyTrackerViewProps> = ({
       {activeTab === 'exported' && (
         <div className="space-y-4 animate-in fade-in duration-200">
           {/* Header Bar with Search & Expand/Collapse All Controls */}
-          <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl p-4 sm:p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-base font-black text-slate-900 flex items-center gap-2">
                   <CheckCircle2 className="w-5 h-5 text-indigo-600" />
                   Bills Exported to Tally ({exportedBills.length})
                 </h2>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-indigo-100 text-indigo-800 border border-indigo-200">
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase tracking-wider bg-indigo-100 text-indigo-800 border border-indigo-200">
                   {exportedMonthGroups.length} Month Groups
                 </span>
               </div>
@@ -912,7 +880,7 @@ export const TallyTrackerView: React.FC<TallyTrackerViewProps> = ({
                     {/* Month Bills Table (Visible when expanded) */}
                     {isExpanded && (
                       <div className="overflow-x-auto p-2 sm:p-3 animate-in fade-in duration-150">
-                        <table className="w-full text-left text-xs min-w-[950px]">
+                        <DataTable className="w-full text-left text-xs min-w-[950px]">
                           <thead className="bg-slate-100/90 text-slate-700 uppercase tracking-wider font-bold border-b border-slate-200">
                             <tr>
                               <th className="py-2.5 px-3.5 whitespace-nowrap">Header ID</th>
@@ -967,7 +935,7 @@ export const TallyTrackerView: React.FC<TallyTrackerViewProps> = ({
                               </tr>
                             ))}
                           </tbody>
-                        </table>
+                        </DataTable>
                       </div>
                     )}
                   </div>
@@ -984,7 +952,7 @@ export const TallyTrackerView: React.FC<TallyTrackerViewProps> = ({
       {activeTab === 'history' && (
         <div className="space-y-6 animate-in fade-in duration-200">
           {/* Financial Year Selector & Control Bar */}
-          <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl p-4 sm:p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center font-bold border border-sky-200 shrink-0">
                 <Calendar className="w-5 h-5" />
@@ -1025,8 +993,8 @@ export const TallyTrackerView: React.FC<TallyTrackerViewProps> = ({
 
           {/* FY Executive Summary KPI Cards (4 Columns) */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <div className="bg-slate-900 text-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl shadow-md border border-slate-800">
-              <span className="text-[10px] sm:text-xs text-slate-400 font-extrabold uppercase tracking-wider block">
+            <div className="bg-slate-900 text-white p-4 sm:p-5 rounded-2xl sm:rounded-2xl shadow-md border border-slate-800">
+              <span className="text-[11px] sm:text-xs text-slate-400 font-extrabold uppercase tracking-wider block">
                 FY {selectedFy} Total Bills
               </span>
               <p className="text-2xl sm:text-3xl font-black font-mono mt-1 text-white">
@@ -1035,8 +1003,8 @@ export const TallyTrackerView: React.FC<TallyTrackerViewProps> = ({
               <p className="text-[11px] text-slate-400 mt-0.5">Completed & Exported to Tally</p>
             </div>
 
-            <div className="bg-emerald-900/95 text-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl shadow-md border border-emerald-700">
-              <span className="text-[10px] sm:text-xs text-emerald-300 font-extrabold uppercase tracking-wider block">
+            <div className="bg-emerald-900/95 text-white p-4 sm:p-5 rounded-2xl sm:rounded-2xl shadow-md border border-emerald-700">
+              <span className="text-[11px] sm:text-xs text-emerald-300 font-extrabold uppercase tracking-wider block">
                 FY {selectedFy} Total Value
               </span>
               <p className="text-2xl sm:text-3xl font-black font-mono mt-1 text-emerald-300">
@@ -1045,8 +1013,8 @@ export const TallyTrackerView: React.FC<TallyTrackerViewProps> = ({
               <p className="text-[11px] text-emerald-200 mt-0.5">₹{fyTotalAmount.toLocaleString('en-IN')}</p>
             </div>
 
-            <div className="bg-sky-900/95 text-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl shadow-md border border-sky-700">
-              <span className="text-[10px] sm:text-xs text-sky-300 font-extrabold uppercase tracking-wider block">
+            <div className="bg-sky-900/95 text-white p-4 sm:p-5 rounded-2xl sm:rounded-2xl shadow-md border border-sky-700">
+              <span className="text-[11px] sm:text-xs text-sky-300 font-extrabold uppercase tracking-wider block">
                 Monthly Average
               </span>
               <p className="text-2xl sm:text-3xl font-black font-mono mt-1 text-sky-300">
@@ -1057,8 +1025,8 @@ export const TallyTrackerView: React.FC<TallyTrackerViewProps> = ({
               </p>
             </div>
 
-            <div className="bg-indigo-900/95 text-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl shadow-md border border-indigo-700">
-              <span className="text-[10px] sm:text-xs text-indigo-300 font-extrabold uppercase tracking-wider block">
+            <div className="bg-indigo-900/95 text-white p-4 sm:p-5 rounded-2xl sm:rounded-2xl shadow-md border border-indigo-700">
+              <span className="text-[11px] sm:text-xs text-indigo-300 font-extrabold uppercase tracking-wider block">
                 Peak Month
               </span>
               <p className="text-xl sm:text-2xl font-black font-mono mt-1 text-indigo-200 truncate">
@@ -1071,7 +1039,7 @@ export const TallyTrackerView: React.FC<TallyTrackerViewProps> = ({
           </div>
 
           {/* 12-Month Grid (April to March) */}
-          <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl p-5 shadow-xs space-y-4">
+          <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-2xl p-5 shadow-xs space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-sm sm:text-base font-black text-slate-900 flex items-center gap-2">
@@ -1108,7 +1076,7 @@ export const TallyTrackerView: React.FC<TallyTrackerViewProps> = ({
                         <span className="text-[11px] font-black uppercase tracking-wider text-slate-600">
                           {m.monthName}
                         </span>
-                        <span className="text-[10px] font-mono font-bold text-slate-400">
+                        <span className="text-[11px] font-mono font-bold text-slate-400">
                           {m.year}
                         </span>
                       </div>
@@ -1123,12 +1091,12 @@ export const TallyTrackerView: React.FC<TallyTrackerViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="mt-3 pt-2 border-t border-slate-200/50 flex items-center justify-between text-[10px]">
+                    <div className="mt-3 pt-2 border-t border-slate-200/50 flex items-center justify-between text-[11px]">
                       <span className="text-slate-400 font-bold">
                         {hasBills ? `₹${m.totalAmount.toLocaleString('en-IN')}` : 'No bills'}
                       </span>
                       {isSelected && (
-                        <span className="w-2 h-2 rounded-full bg-sky-500 animate-pulse"></span>
+                        <span className="w-2 h-2 rounded-full bg-sky-500"></span>
                       )}
                     </div>
                   </div>
@@ -1139,7 +1107,7 @@ export const TallyTrackerView: React.FC<TallyTrackerViewProps> = ({
 
           {/* Detailed Monthly Drilldown Table */}
           {activeMonthData && (
-            <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl p-5 shadow-xs space-y-4">
+            <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-2xl p-5 shadow-xs space-y-4">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-100 pb-4">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center font-bold border border-emerald-200 shrink-0">
@@ -1150,7 +1118,7 @@ export const TallyTrackerView: React.FC<TallyTrackerViewProps> = ({
                       <h3 className="text-base font-black text-slate-900">
                         Completed Bills: <span className="text-sky-700">{activeMonthData.fullLabel}</span>
                       </h3>
-                      <span className="px-2.5 py-0.5 bg-emerald-100 text-emerald-800 font-black rounded-full text-xs">
+                      <span className="hidden sm:inline px-2.5 py-0.5 bg-emerald-100 text-emerald-800 font-black rounded-full text-xs">
                         {activeMonthData.count} Bills
                       </span>
                     </div>
@@ -1186,7 +1154,7 @@ export const TallyTrackerView: React.FC<TallyTrackerViewProps> = ({
 
               {/* Drilldown Table */}
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs min-w-[1000px]">
+                <DataTable className="w-full text-left text-xs min-w-[1000px]">
                   <thead className="bg-slate-100/90 text-slate-700 uppercase tracking-wider font-bold border-b border-slate-200">
                     <tr>
                       <th className="py-3 px-3.5 whitespace-nowrap">Header ID</th>
@@ -1250,7 +1218,7 @@ export const TallyTrackerView: React.FC<TallyTrackerViewProps> = ({
                             {formatDateOnly(b.tally_exported_date)}
                           </td>
                           <td className="py-3 px-3.5 text-right whitespace-nowrap">
-                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase whitespace-nowrap bg-emerald-100 text-emerald-800 border border-emerald-200">
+                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase whitespace-nowrap bg-emerald-100 text-emerald-800 border border-emerald-200">
                               EXPORTED
                             </span>
                           </td>
@@ -1258,7 +1226,7 @@ export const TallyTrackerView: React.FC<TallyTrackerViewProps> = ({
                       ))
                     )}
                   </tbody>
-                </table>
+                </DataTable>
               </div>
             </div>
           )}
