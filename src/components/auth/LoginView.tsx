@@ -48,8 +48,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       <main className="w-full max-w-[400px]">
         <div>
           <div className="mb-8 flex flex-col items-center text-center">
-            <img src="/jpm_logo.jpg" alt="Junior Processing Mill" className="mb-4 h-20 w-20 rounded-full object-cover" />
-            <h1 className="text-2xl font-bold tracking-tight">Junior Processing Mill</h1>
+            <img src="/icon-512.png?v=3" alt="" className="mb-4 h-28 w-28" />
+            <h1 className="text-3xl font-bold tracking-tight">P-DFR</h1>
             <p className="mt-1 text-sm text-slate-500">Bill Flow Register</p>
           </div>
 

@@ -87,9 +87,9 @@ export const Sidebar: React.FC<NavProps & { isOpen: boolean }> = ({
   return (
     <aside className={`${isOpen ? 'hidden lg:flex' : 'hidden'} h-full w-64 shrink-0 flex-col border-r border-slate-200 bg-white uppercase print:hidden`}>
       <div className="flex h-16 shrink-0 items-center gap-3 border-b border-slate-200 px-4">
-        <img src="/jpm_logo.jpg" alt="" className="h-10 w-10 shrink-0 rounded-full bg-white object-cover" />
+        <img src="/icon-192.png?v=3" alt="" className="h-11 w-11 shrink-0" />
         <div className="min-w-0">
-          <p className="whitespace-nowrap text-[12.5px] font-bold leading-5 tracking-tight text-slate-900">Junior Processing Mill</p>
+          <p className="whitespace-nowrap text-lg font-bold leading-5 text-slate-900">P-DFR</p>
           <p className="truncate text-[11px] font-medium tracking-wider text-slate-500">Bill Flow Register</p>
         </div>
       </div>

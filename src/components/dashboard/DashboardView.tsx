@@ -205,13 +205,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
           <div className="flex items-center gap-3 sm:gap-4">
             <img
-              src="/jpm_logo.jpg"
-              alt="Junior Processing Mill"
-              className="relative w-12 h-12 sm:w-16 sm:h-16 rounded-full object-cover border-2 border-white shadow-2xl p-0.5 bg-white shrink-0"
+              src="/icon-512.png?v=3"
+              alt=""
+              className="relative w-14 h-14 sm:w-20 sm:h-20 shrink-0"
             />
             <div>
               <h1 className="text-xl sm:text-2xl md:text-3xl font-black tracking-tight leading-tight">
-                Junior Processing Mill — Executive Dashboard
+                P-DFR — Executive Dashboard
               </h1>
               <p className="text-xs sm:text-sm text-sky-100/80 mt-1 max-w-xl">
                 Real-time bill tracking from Bill Inward to Tally, BR Date ageing, and physical custody analytics

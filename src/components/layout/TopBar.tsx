@@ -83,7 +83,7 @@ export const TopBar: React.FC<TopBarProps> = ({ title, syncState, onSyncNow, sea
           </div>
         ) : (
           <div className="flex min-w-0 flex-1 items-center gap-2.5 lg:hidden">
-            <img src="/jpm_logo.jpg" alt="" className="h-8 w-8 rounded-full object-cover" />
+            <img src="/icon-192.png?v=3" alt="" className="h-9 w-9" />
             <span className="truncate font-heading text-[17px] text-slate-900">{title}</span>
           </div>
         )}

@@ -1,8 +1,8 @@
-# DFR — Document / Bill Flow Register (Junior Processing Mill)
+# P-DFR — Document / Bill Flow Register
 
 A modern, enterprise-grade Bill Flow Register & Executive Dashboard Web Application for **Junior Processing Mill (JPM)** tracking physical bill movement, custody handovers, dual ageing bands, and Tally/Payment completion pipelines.
 
-![Junior Processing Mill Logo](./public/jpm_logo.jpg)
+![P-DFR logo](./public/icon-192.png)
 
 ---
 
@@ -18,7 +18,7 @@ A modern, enterprise-grade Bill Flow Register & Executive Dashboard Web Applicat
 - **Active vs. Closed Bill Isolation**: Dashboard KPIs strictly exclude `PAID` / `CLOSED` bills while preserving audit history in full registers and CSV reports.
 - **Phone-first layout**: bottom navigation, bill cards and bottom sheets on phones; tables on wide screens. Can be installed from the browser with "Add to Home screen".
 - **Shared data**: handovers, labels, category mappings, payments, filing and user activity are stored in MongoDB, so every device shows the same data.
-- **Official JPM Branding**: Integrated Junior Processing Mill emblem logo across navigation headers and executive banners.
+- **P-DFR Branding**: P-DFR logo on the login page, navigation headers and dashboard banner.
 - **Clean Enterprise Light Theme**: Tailored HSL colors, crisp typography, and glassmorphism headers.
 
 ---

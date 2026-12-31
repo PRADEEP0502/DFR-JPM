@@ -43,7 +43,7 @@ h1, h2, h3, .font-heading {
 h2, h3 { font-size: 1.125rem; }
 
 @layer components {
-  /* Page name with the red of the JPM logo */
+  /* Page name */
   .page-title { @apply border-l-4 border-red-600 pl-3 font-heading text-2xl leading-8 text-slate-900; }
   /* Dialogs: centred on wide screens, bottom sheets on phones */
   .modal-overlay {
