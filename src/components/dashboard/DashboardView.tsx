@@ -200,36 +200,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="space-y-6 sm:space-y-8 pb-16 max-w-full overflow-hidden text-slate-900 font-sans">
-      {/* Executive Hero Banner */}
-      <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-r from-slate-900 via-sky-950 to-slate-900 p-4 sm:p-6 md:p-8 text-white shadow-2xl border border-sky-500/20">
-        <div className="absolute top-0 right-0 -mt-8 -mr-8 w-64 h-64 sm:w-96 sm:h-96 rounded-full bg-gradient-to-br from-sky-500/20 to-indigo-500/0 blur-3xl pointer-events-none" />
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
-          <div className="flex items-center gap-3 sm:gap-4">
-            <img
-              src="/icon-512.png?v=3"
-              alt=""
-              className="relative w-14 h-14 sm:w-20 sm:h-20 shrink-0"
-            />
-            <div>
-              <h1 className="text-xl sm:text-2xl md:text-3xl font-black tracking-tight leading-tight">
-                P-DFR — Executive Dashboard
-              </h1>
-              <p className="text-xs sm:text-sm text-sky-100/80 mt-1 max-w-xl">
-                Real-time bill tracking from Bill Inward to Tally, BR Date ageing, and physical custody analytics
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 shrink-0">
-            <button
-              onClick={() => onSelectTab('register')}
-              className="w-full sm:w-auto px-4 sm:px-5 py-2.5 bg-white hover:bg-sky-50 text-sky-950 rounded-xl sm:rounded-2xl font-black text-xs shadow-xl shadow-white/10 transition transform-gpu active:scale-95 flex items-center justify-center gap-2 min-h-[44px] touch-manipulation cursor-pointer"
-            >
-              <FileText className="w-4 h-4 text-sky-600" />
-              Open Bill Register ({totalPendingCount})
-            </button>
+      {/* Page header */}
+      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-5 sm:py-4">
+        <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+          <img src="/icon-512.png?v=3" alt="" className="h-12 w-12 shrink-0 sm:h-14 sm:w-14" />
+          <div className="min-w-0">
+            <h1 className="font-heading text-lg font-bold leading-tight text-slate-900 sm:text-2xl">P-DFR Dashboard</h1>
+            <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">Bill tracking from Inward to Tally</p>
           </div>
         </div>
+        <button onClick={() => onSelectTab('register')} className="btn-primary shrink-0 touch-manipulation">
+          <FileText className="h-4 w-4" />
+          Open Bill Register ({totalPendingCount})
+        </button>
       </div>
 
       {/* Row 1: KPI Metric Cards */}
