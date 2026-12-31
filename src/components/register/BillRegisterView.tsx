@@ -18,13 +18,14 @@ import {
 import { PageHeader } from '../ui/PageHeader';
 import { DataTable } from '../ui/DataTable';
 import { BillCardList, isRejected } from '../ui/BillCard';
-import { useIsMobile } from '../ui/useIsMobile';
+import { useMedia, WIDE } from '../ui/useMedia';
 import { formatLakh } from '../ui/BarList';
 import {
   BillRegisterItem,
   DfrUser,
   DfrLabel,
   AgeBand,
+  matchesAgeBand,
   ProcessStage,
   STAGE_DISPLAY_NAMES,
   isTallyExported,
@@ -97,7 +98,7 @@ export const BillRegisterView: React.FC<BillRegisterViewProps> = ({
   initialBandFilter,
   filterNonce,
 }) => {
-  const isMobile = useIsMobile();
+  const showCards = !useMedia(WIDE);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   // Filter States
@@ -303,7 +304,7 @@ export const BillRegisterView: React.FC<BillRegisterViewProps> = ({
           return false;
         }
       }
-      if (bandFilter !== 'ALL' && b.age_band !== bandFilter) return false;
+      if (!matchesAgeBand(b.age_band, bandFilter)) return false;
       if (statusFilter !== 'ALL' && b.bill_status !== statusFilter) return false;
       if (categoryFilter !== 'ALL' && b.category !== categoryFilter) return false;
       if (selectedLabelId !== 'ALL') {
@@ -488,7 +489,7 @@ export const BillRegisterView: React.FC<BillRegisterViewProps> = ({
         >
         <div
           onClick={e => e.stopPropagation()}
-          className="grid grid-cols-2 gap-3 bg-white p-4 pb-[calc(16px+env(safe-area-inset-bottom))] md:grid-cols-3 md:p-0 xl:grid-cols-6"
+          className="grid grid-cols-2 gap-3 bg-white p-4 pb-[calc(16px+env(safe-area-inset-bottom))] md:grid-cols-3 md:p-0 3xl:grid-cols-6"
         >
           <div className="col-span-full flex items-center justify-between md:hidden">
             <h2 className="text-lg font-semibold">Filter bills</h2>
@@ -567,8 +568,8 @@ export const BillRegisterView: React.FC<BillRegisterViewProps> = ({
             >
               <option value="ALL">All Bands</option>
               <option value="NORMAL">Normal (0-2d)</option>
-              <option value="A-3">A-3 (3-4d)</option>
-              <option value="A-5">A-5 (5-9d)</option>
+              <option value="A-3">A-3 (3+ days)</option>
+              <option value="A-5">A-5 (5+ days)</option>
               <option value="A-10">A-10 (≥10d)</option>
             </select>
           </div>
@@ -621,11 +622,11 @@ export const BillRegisterView: React.FC<BillRegisterViewProps> = ({
         )}
       </div>
 
-      {isMobile ? (
+      {showCards ? (
         sortedBills.length === 0 ? (
           <p className="panel p-8 text-center text-sm text-slate-500">No bills match this search and filter.</p>
         ) : (
-          <BillCardList bills={sortedBills} onSelect={onSelectBill} />
+          <BillCardList bills={sortedBills} onSelect={onSelectBill} className="md:grid-cols-2" />
         )
       ) : (
       <div className="panel overflow-hidden">

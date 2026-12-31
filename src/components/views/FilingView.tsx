@@ -370,7 +370,7 @@ export const FilingView: React.FC<FilingViewProps> = ({
             ) : (
               <>
                 {/* Desktop & Tablet Table */}
-                <div className="hidden md:block overflow-x-auto">
+                <div className="hidden wide:block overflow-x-auto">
                   <table className="w-full text-left text-xs text-slate-700">
                     <thead className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-black uppercase tracking-wider text-slate-500 select-none">
                       <tr>
@@ -449,12 +449,12 @@ export const FilingView: React.FC<FilingViewProps> = ({
                 </div>
 
                 {/* Mobile Cards View */}
-                <div className="md:hidden divide-y divide-slate-100">
+                <div className="grid gap-px bg-slate-100 md:grid-cols-2 wide:hidden">
                   {displayedBills.map(bill => (
                     <div
                       key={bill.header_id}
                       onClick={() => onSelectBill(bill)}
-                      className="p-4 space-y-3 hover:bg-slate-50/80 transition cursor-pointer"
+                      className="bg-white p-4 space-y-3 hover:bg-slate-50 transition cursor-pointer"
                     >
                       <div className="flex items-center justify-between">
                         <span className="font-mono font-black text-sky-700 text-sm">
@@ -528,7 +528,7 @@ export const FilingView: React.FC<FilingViewProps> = ({
             ) : (
               <>
                 {/* Desktop & Tablet Table */}
-                <div className="hidden md:block overflow-x-auto">
+                <div className="hidden wide:block overflow-x-auto">
                   <table className="w-full text-left text-xs text-slate-700">
                     <thead className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-black uppercase tracking-wider text-slate-500 select-none">
                       <tr>
@@ -612,12 +612,12 @@ export const FilingView: React.FC<FilingViewProps> = ({
                 </div>
 
                 {/* Mobile Cards View */}
-                <div className="md:hidden divide-y divide-slate-100">
+                <div className="grid gap-px bg-slate-100 md:grid-cols-2 wide:hidden">
                   {displayedBills.map(bill => (
                     <div
                       key={bill.header_id}
                       onClick={() => onSelectBill(bill)}
-                      className="p-4 space-y-3 hover:bg-slate-50/80 transition cursor-pointer"
+                      className="bg-white p-4 space-y-3 hover:bg-slate-50 transition cursor-pointer"
                     >
                       <div className="flex items-center justify-between">
                         <span className="font-mono font-black text-sky-700 text-sm">

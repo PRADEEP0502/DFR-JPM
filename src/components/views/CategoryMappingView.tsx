@@ -142,7 +142,7 @@ export const CategoryMappingView: React.FC<CategoryMappingViewProps> = ({
         </div>
 
         <div className="overflow-x-auto">
-          <DataTable className="w-full text-left text-xs min-w-[650px] border-collapse">
+          <DataTable fitsTablet className="w-full text-left text-xs min-w-[650px] border-collapse">
             <thead className="bg-slate-100/80 text-slate-600 uppercase tracking-wider font-extrabold text-[11px] border-b border-slate-200">
               <tr>
                 <th className="py-3.5 px-5">ERP Category</th>

@@ -606,7 +606,7 @@ export const ProcessFlowView: React.FC = () => {
       {/* HEADER SECTION: Title, Subtitle, Reference Badge, and Info Box            */}
       {/* ========================================================================= */}
       <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-2xl p-4 sm:p-6 lg:p-7 shadow-xs relative overflow-hidden">
-        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 sm:gap-5">
+        <div className="flex flex-col xl:flex-row xl:items-start justify-between gap-4 sm:gap-5">
           {/* Title Area */}
           <div className="space-y-1.5 sm:space-y-2 max-w-2xl min-w-0">
             {/* Green Reference Tag */}
@@ -617,7 +617,7 @@ export const ProcessFlowView: React.FC = () => {
               </span>
             </div>
 
-            <h1 className="text-xl sm:text-2xl md:text-3xl lg:text-4xl font-black text-slate-900 tracking-tight leading-tight">
+            <h1 className="text-xl sm:text-2xl md:text-3xl xl:text-4xl font-black text-slate-900 tracking-tight leading-tight">
               JPM Purchase &amp; Bill Process Flow
             </h1>
 
@@ -630,8 +630,8 @@ export const ProcessFlowView: React.FC = () => {
           </div>
 
           {/* Top Right: Cursive Slogan + Print Button + Green Info Card */}
-          <div className="flex flex-col sm:flex-row lg:flex-col items-start lg:items-end gap-3 shrink-0">
-            <div className="flex items-center gap-3 self-stretch sm:self-auto justify-between lg:justify-end">
+          <div className="flex flex-col sm:flex-row xl:flex-col items-start xl:items-end gap-3 shrink-0">
+            <div className="flex items-center gap-3 self-stretch sm:self-auto justify-between xl:justify-end">
               <span className="italic text-slate-500 text-xs sm:text-sm tracking-wide hidden md:inline">
                 From Request to Payment &ndash; Together for a Stronger JPM
               </span>
@@ -666,7 +666,7 @@ export const ProcessFlowView: React.FC = () => {
       <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-2xl p-4 sm:p-6 lg:p-7 shadow-xs overflow-hidden">
         {/* Responsive Flow Container: Seamless horizontal 8-stage sequence with connecting arrows across Tablet & Desktop */}
         <div className="overflow-x-auto pb-3 pt-3.5 -mx-1 px-1">
-          <div className="grid grid-cols-8 gap-2.5 sm:gap-3 lg:gap-3.5 xl:gap-4 min-w-[880px] xl:min-w-0">
+          <div className="grid grid-cols-8 gap-2.5 sm:gap-3 lg:gap-3.5 xl:gap-4 min-w-[880px] md:min-w-0 md:grid-cols-4 md:gap-y-8 xl:grid-cols-8 md:[&>*:nth-child(4)>*:last-child]:hidden xl:[&>*:nth-child(4)>*:last-child]:flex">
             {/* STEP 01: PRN */}
             <div className="relative group flex flex-col">
               <div className="bg-sky-50/40 hover:bg-sky-50/70 border border-sky-200/80 hover:border-sky-400 rounded-2xl p-3.5 sm:p-4 pt-6 flex flex-col items-center text-center shadow-2xs hover:shadow-md transition-all duration-200 h-full">
@@ -930,13 +930,13 @@ export const ProcessFlowView: React.FC = () => {
 
         {/* Responsive Flow Container: Seamless horizontal 5-stage sequence across Mobile, Tablet & Desktop */}
         <div className="overflow-x-auto pb-3 pt-2 -mx-1 px-1">
-          <div className="grid grid-cols-5 gap-2.5 sm:gap-3 lg:gap-3.5 xl:gap-4 min-w-[760px] xl:min-w-0">
+          <div className="grid grid-cols-5 gap-2.5 sm:gap-3 lg:gap-3.5 xl:gap-4 min-w-[640px] md:min-w-0">
             {/* Card 1: IAD */}
             <div className="relative group flex flex-col">
-              <div className="bg-sky-50/40 hover:bg-sky-50/70 border border-sky-200/80 hover:border-sky-400 rounded-2xl p-3.5 sm:p-4 flex flex-row items-center gap-3 shadow-2xs hover:shadow-xs transition h-full">
+              <div className="bg-sky-50/40 hover:bg-sky-50/70 border border-sky-200/80 hover:border-sky-400 rounded-2xl p-3.5 sm:p-4 flex flex-col text-center 2xl:flex-row 2xl:text-left items-center gap-3 shadow-2xs hover:shadow-xs transition h-full">
                 <IadAvatar />
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center justify-center gap-1.5 2xl:justify-start">
                     <span className="text-[11px] font-black text-sky-700 font-mono bg-sky-100 px-1.5 py-0.5 rounded-md">01</span>
                     <h3 className="font-black text-slate-900 text-sm sm:text-base tracking-tight">IAD</h3>
                   </div>
@@ -944,7 +944,7 @@ export const ProcessFlowView: React.FC = () => {
                     Internal Audit Department
                   </p>
                 </div>
-                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-white text-sky-600 border border-sky-200/80 flex items-center justify-center shrink-0 shadow-2xs">
+                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-white text-sky-600 border border-sky-200/80 hidden 2xl:flex items-center justify-center shrink-0 shadow-2xs">
                   <FileText className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
               </div>
@@ -956,10 +956,10 @@ export const ProcessFlowView: React.FC = () => {
 
             {/* Card 2: AO */}
             <div className="relative group flex flex-col">
-              <div className="bg-emerald-50/40 hover:bg-emerald-50/70 border border-emerald-200/80 hover:border-emerald-400 rounded-2xl p-3.5 sm:p-4 flex flex-row items-center gap-3 shadow-2xs hover:shadow-xs transition h-full">
+              <div className="bg-emerald-50/40 hover:bg-emerald-50/70 border border-emerald-200/80 hover:border-emerald-400 rounded-2xl p-3.5 sm:p-4 flex flex-col text-center 2xl:flex-row 2xl:text-left items-center gap-3 shadow-2xs hover:shadow-xs transition h-full">
                 <AoAvatar />
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center justify-center gap-1.5 2xl:justify-start">
                     <span className="text-[11px] font-black text-emerald-700 font-mono bg-emerald-100 px-1.5 py-0.5 rounded-md">02</span>
                     <h3 className="font-black text-slate-900 text-sm sm:text-base tracking-tight">AO</h3>
                   </div>
@@ -967,7 +967,7 @@ export const ProcessFlowView: React.FC = () => {
                     Administrative Officer
                   </p>
                 </div>
-                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-white text-emerald-600 border border-emerald-200/80 flex items-center justify-center shrink-0 shadow-2xs">
+                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-white text-emerald-600 border border-emerald-200/80 hidden 2xl:flex items-center justify-center shrink-0 shadow-2xs">
                   <FileText className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
               </div>
@@ -979,10 +979,10 @@ export const ProcessFlowView: React.FC = () => {
 
             {/* Card 3: JMD */}
             <div className="relative group flex flex-col">
-              <div className="bg-amber-50/40 hover:bg-amber-50/70 border border-amber-200/80 hover:border-amber-400 rounded-2xl p-3.5 sm:p-4 flex flex-row items-center gap-3 shadow-2xs hover:shadow-xs transition h-full">
+              <div className="bg-amber-50/40 hover:bg-amber-50/70 border border-amber-200/80 hover:border-amber-400 rounded-2xl p-3.5 sm:p-4 flex flex-col text-center 2xl:flex-row 2xl:text-left items-center gap-3 shadow-2xs hover:shadow-xs transition h-full">
                 <JmdAvatar />
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center justify-center gap-1.5 2xl:justify-start">
                     <span className="text-[11px] font-black text-amber-700 font-mono bg-amber-100 px-1.5 py-0.5 rounded-md">03</span>
                     <h3 className="font-black text-slate-900 text-sm sm:text-base tracking-tight">JMD</h3>
                   </div>
@@ -990,7 +990,7 @@ export const ProcessFlowView: React.FC = () => {
                     Joint Managing Director
                   </p>
                 </div>
-                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-white text-amber-600 border border-amber-200/80 flex items-center justify-center shrink-0 shadow-2xs">
+                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-white text-amber-600 border border-amber-200/80 hidden 2xl:flex items-center justify-center shrink-0 shadow-2xs">
                   <FileText className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
               </div>
@@ -1002,10 +1002,10 @@ export const ProcessFlowView: React.FC = () => {
 
             {/* Card 4: ACCOUNTS */}
             <div className="relative group flex flex-col">
-              <div className="bg-purple-50/40 hover:bg-purple-50/70 border border-purple-200/80 hover:border-purple-400 rounded-2xl p-3.5 sm:p-4 flex flex-row items-center gap-3 shadow-2xs hover:shadow-xs transition h-full">
+              <div className="bg-purple-50/40 hover:bg-purple-50/70 border border-purple-200/80 hover:border-purple-400 rounded-2xl p-3.5 sm:p-4 flex flex-col text-center 2xl:flex-row 2xl:text-left items-center gap-3 shadow-2xs hover:shadow-xs transition h-full">
                 <AccountsAvatar />
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center justify-center gap-1.5 2xl:justify-start">
                     <span className="text-[11px] font-black text-purple-700 font-mono bg-purple-100 px-1.5 py-0.5 rounded-md">04</span>
                     <h3 className="font-black text-slate-900 text-sm sm:text-base tracking-tight">ACCOUNTS</h3>
                   </div>
@@ -1013,7 +1013,7 @@ export const ProcessFlowView: React.FC = () => {
                     Processing &amp; Payment
                   </p>
                 </div>
-                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-white text-purple-600 border border-purple-200/80 flex items-center justify-center shrink-0 shadow-2xs">
+                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-white text-purple-600 border border-purple-200/80 hidden 2xl:flex items-center justify-center shrink-0 shadow-2xs">
                   <FileText className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
               </div>
@@ -1025,10 +1025,10 @@ export const ProcessFlowView: React.FC = () => {
 
             {/* Card 5: FILING */}
             <div className="relative group flex flex-col">
-              <div className="bg-indigo-50/40 hover:bg-indigo-50/70 border border-indigo-200/80 hover:border-indigo-400 rounded-2xl p-3.5 sm:p-4 flex flex-row items-center gap-3 shadow-2xs hover:shadow-xs transition h-full">
+              <div className="bg-indigo-50/40 hover:bg-indigo-50/70 border border-indigo-200/80 hover:border-indigo-400 rounded-2xl p-3.5 sm:p-4 flex flex-col text-center 2xl:flex-row 2xl:text-left items-center gap-3 shadow-2xs hover:shadow-xs transition h-full">
                 <FilingAvatar />
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center justify-center gap-1.5 2xl:justify-start">
                     <span className="text-[11px] font-black text-indigo-700 font-mono bg-indigo-100 px-1.5 py-0.5 rounded-md">05</span>
                     <h3 className="font-black text-slate-900 text-sm sm:text-base tracking-tight">FILING</h3>
                   </div>
@@ -1036,7 +1036,7 @@ export const ProcessFlowView: React.FC = () => {
                     Document Archiving
                   </p>
                 </div>
-                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-white text-indigo-600 border border-indigo-200/80 flex items-center justify-center shrink-0 shadow-2xs">
+                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-white text-indigo-600 border border-indigo-200/80 hidden 2xl:flex items-center justify-center shrink-0 shadow-2xs">
                   <Archive className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
               </div>

@@ -9,6 +9,11 @@ export default {
   ],
   theme: {
     extend: {
+      screens: {
+        '3xl': '1400px',
+        // Room for the full-width bill tables. Phones and tablets, upright or sideways, get cards. Keep in step with useMedia.ts
+        wide: { raw: '(min-width: 1401px), (min-width: 1024px) and (pointer: fine)' },
+      },
       colors: {
         brand: {
           50: '#f0f7ff',

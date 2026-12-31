@@ -131,6 +131,13 @@ export const STAGE_DISPLAY_NAMES: Record<ProcessStage, string> = {
 
 export type DfrStatus = 'OPEN' | 'ON_HOLD' | 'TALLY_DONE' | 'PAID' | 'CLOSED';
 export type AgeBand = 'NORMAL' | 'A-3' | 'A-5' | 'A-10';
+
+const AGE_BAND_ORDER: AgeBand[] = ['NORMAL', 'A-3', 'A-5', 'A-10'];
+
+/** Choosing A-3 or A-5 also takes in the older bands: A-3 means 3 days or more, A-5 means 5 days or more. */
+export const matchesAgeBand = (band: AgeBand, chosen: string): boolean =>
+  chosen === 'ALL' ||
+  (chosen === 'NORMAL' ? band === 'NORMAL' : AGE_BAND_ORDER.indexOf(band) >= AGE_BAND_ORDER.indexOf(chosen as AgeBand));
 export type FilingStatus = 'PENDING' | 'FILED';
 
 // 1. ERP Bill interface matching Selsoft GetBillsInward response

@@ -34,6 +34,7 @@ import {
 } from '../../types/dfr';
 import { ViewTab } from '../layout/Sidebar';
 import { Card3D } from '../ui/Card3D';
+import { BillCardList } from '../ui/BillCard';
 import { BarChart3D, Bar3DItem } from '../ui/BarChart3D';
 import { PieChart3D, Pie3DSlice } from '../ui/PieChart3D';
 
@@ -304,7 +305,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </p>
         </Card3D>
 
-        {/* A-5 (5–9 DAYS) */}
+        {/* A-5 (5+ DAYS) */}
         <Card3D
           glowColor="rgba(245, 158, 11, 0.2)"
           onClick={() => (onSelectBand ? onSelectBand('A-5') : onSelectTab('register'))}
@@ -312,17 +313,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-extrabold uppercase tracking-wider text-amber-700">
-              A-5 (5–9 DAYS)
+              A-5 (5+ DAYS)
             </span>
             <div className="w-9 h-9 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center font-bold">
               <AlertTriangle className="w-4 h-4" />
             </div>
           </div>
           <p className="text-3xl font-black text-amber-600 mt-4 tracking-tight">
-            {a5Bills.length}
+            {a5Bills.length + a10Bills.length}
           </p>
           <p className="text-xs text-slate-500 mt-1 font-semibold">
-            ₹{a5Amount.toLocaleString('en-IN')} Total
+            ₹{(a5Amount + a10Amount).toLocaleString('en-IN')} Total
           </p>
           <p className="text-xs text-amber-600 mt-1 font-bold flex items-center gap-1">
             <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
@@ -334,7 +335,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <Card3D
           glowColor="rgba(239, 68, 68, 0.4)"
           onClick={() => (onSelectBand ? onSelectBand('A-10') : onSelectTab('critical'))}
-          className={`p-5 transition cursor-pointer ${
+          className={`col-span-2 xl:col-span-1 p-5 transition cursor-pointer ${
             a10Bills.length > 0
               ? 'bg-gradient-to-br from-red-500 via-rose-600 to-red-700 text-white border-red-500 shadow-xl shadow-red-500/30'
               : 'hover:border-red-300'
@@ -519,7 +520,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             totalBills={totalPendingCount}
             onSliceClick={slice => {
               let band: string | null = null;
-              if (slice.name.includes('Normal')) band = 'NORMAL';
+              if (slice.name.includes('NORMAL')) band = 'NORMAL';
               else if (slice.name.includes('A-3')) band = 'A-3';
               else if (slice.name.includes('A-5')) band = 'A-5';
               else if (slice.name.includes('A-10')) band = 'A-10';
@@ -655,7 +656,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span>No critical A-10 bills pending! All bills are moving within normal limits.</span>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <BillCardList bills={a10Bills.slice(0, 6)} onSelect={onSelectBill} className="md:grid-cols-2 wide:hidden" />
+          <div className="hidden overflow-x-auto wide:block">
             <table className="w-full text-left text-xs min-w-[950px]">
               <thead className="bg-slate-100/90 text-slate-700 uppercase tracking-wider font-bold border-b border-slate-200">
                 <tr>
@@ -718,6 +721,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </tbody>
             </table>
           </div>
+          </>
         )}
       </Card3D>
     </div>

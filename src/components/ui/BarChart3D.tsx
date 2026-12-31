@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 
 export interface Bar3DItem {
   name: string;
@@ -18,7 +18,21 @@ export const BarChart3D: React.FC<BarChartProps> = ({
 }) => {
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
-  if (!data || data.length === 0) return null;
+  // Below 800px the chart is drawn at its real size instead of being shrunk, so text and bars stay readable
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [boxWidth, setBoxWidth] = useState(800);
+  const isEmpty = !data || data.length === 0;
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    if (!box) return;
+    const measure = () => box.clientWidth > 0 && setBoxWidth(box.clientWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [isEmpty]);
+
+  if (isEmpty) return null;
 
   const maxVal = Math.max(...data.map(d => d.bills), 1);
   const totalBills = data.reduce((sum, d) => sum + d.bills, 0);
@@ -51,21 +65,32 @@ export const BarChart3D: React.FC<BarChartProps> = ({
     },
   }[colorScheme];
 
-  const svgHeight = 240;
-  const svgWidth = 800;
-  const paddingTop = 45;
-  const paddingBottom = 45;
-  const paddingLeft = 45;
-  const paddingRight = 35;
+  const svgWidth = Math.min(800, boxWidth);
+  const small = svgWidth < 520;
+  const paddingTop = small ? 34 : 45;
+  const paddingLeft = small ? 26 : 45;
+  const paddingRight = small ? 4 : 35;
+
+  // Names go on one line if they fit, then on two lines, then slanted
+  const nameSize = small ? 10.5 : 12;
+  const room = (svgWidth - paddingLeft - paddingRight) / data.length;
+  const widthOf = (text: string) => text.length * nameSize * 0.7;
+  const longest = (texts: string[]) => Math.max(...texts.map(widthOf));
+  const linesOf = (name: string) => name.replace(' / ', '/ ').split(' ');
+  const nameMode =
+    longest(data.map(d => d.name)) <= room ? 'line' : longest(data.flatMap(d => linesOf(d.name))) <= room + 4 ? 'wrap' : 'slant';
+  const paddingBottom =
+    nameMode === 'line' ? 45 : nameMode === 'wrap' ? 60 : 30 + Math.round(longest(data.map(d => d.name)) * 0.64);
+  const svgHeight = nameMode === 'line' ? 240 : 195 + paddingBottom;
 
   const chartHeight = svgHeight - paddingTop - paddingBottom;
   const chartWidth = svgWidth - paddingLeft - paddingRight;
   const colGap = chartWidth / data.length;
-  const barWidth = Math.min(colGap * 0.48, 54);
+  const barWidth = Math.min(colGap * (small ? 0.6 : 0.48), 54);
 
   return (
     <div className="w-full flex flex-col items-center justify-center py-2 select-none">
-      <div className="w-full h-[250px] sm:h-[290px]">
+      <div ref={boxRef} className="w-full" style={{ height: boxWidth >= 800 ? 290 : svgHeight }}>
         <svg
           viewBox={`0 0 ${svgWidth} ${svgHeight}`}
           className="w-full h-full overflow-visible"
@@ -168,9 +193,9 @@ export const BarChart3D: React.FC<BarChartProps> = ({
                   className="transition-all duration-200"
                 >
                   <rect
-                    x={-22}
+                    x={small ? -17 : -22}
                     y={-18}
-                    width={44}
+                    width={small ? 34 : 44}
                     height={20}
                     rx={6}
                     fill={isHovered ? '#0f172a' : '#ffffff'}
@@ -207,11 +232,21 @@ export const BarChart3D: React.FC<BarChartProps> = ({
                   x={x + barWidth / 2}
                   y={paddingTop + chartHeight + 34}
                   textAnchor="middle"
-                  className={`text-[12px] font-extrabold tracking-tight transition-colors ${
+                  className={`font-extrabold tracking-tight transition-colors ${
                     isHovered ? 'fill-slate-900 font-black' : 'fill-slate-700'
                   }`}
+                  style={{ fontSize: nameSize, ...(nameMode === 'slant' ? { textAnchor: 'end' as const } : {}) }}
+                  transform={
+                    nameMode === 'slant' ? `rotate(-40 ${x + barWidth / 2} ${paddingTop + chartHeight + 30})` : undefined
+                  }
                 >
-                  {item.name}
+                  {nameMode === 'wrap'
+                    ? linesOf(item.name).map((word, i) => (
+                        <tspan key={i} x={x + barWidth / 2} dy={i === 0 ? 0 : 13}>
+                          {word}
+                        </tspan>
+                      ))
+                    : item.name}
                 </text>
               </g>
             );

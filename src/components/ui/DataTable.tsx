@@ -1,10 +1,17 @@
 import React, { useLayoutEffect, useRef } from 'react';
+import { TABLET_UP, useMedia, WIDE } from './useMedia';
 
 /**
- * A normal table on wide screens. On phones the CSS class `data-table` turns each
- * row into a card; every cell gets its column name as a label, read from the header.
+ * A normal table on wide screens. On phones and tablets the CSS class `as-cards` turns each
+ * row into a card (narrow tables stay tables on tablets, with `fitsTablet`); every cell gets its column name as a label, read from the header.
  */
-export const DataTable: React.FC<React.TableHTMLAttributes<HTMLTableElement>> = ({ className = '', children, ...rest }) => {
+export const DataTable: React.FC<React.TableHTMLAttributes<HTMLTableElement> & { fitsTablet?: boolean }> = ({
+  className = '',
+  fitsTablet = false,
+  children,
+  ...rest
+}) => {
+  const asCards = !useMedia(fitsTablet ? TABLET_UP : WIDE);
   const ref = useRef<HTMLTableElement>(null);
 
   useLayoutEffect(() => {
@@ -24,7 +31,7 @@ export const DataTable: React.FC<React.TableHTMLAttributes<HTMLTableElement>> = 
   });
 
   return (
-    <table ref={ref} className={`data-table ${className}`} {...rest}>
+    <table ref={ref} className={`data-table ${asCards ? 'as-cards' : ''} ${className}`} {...rest}>
       {children}
     </table>
   );

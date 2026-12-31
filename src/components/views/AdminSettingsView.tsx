@@ -413,7 +413,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({
           {/* Users Table */}
           <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-2xl shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
-              <DataTable className="w-full text-left text-xs min-w-[700px] border-collapse">
+              <DataTable fitsTablet className="w-full text-left text-xs min-w-[700px] border-collapse">
                 <thead className="bg-slate-100/80 text-slate-600 uppercase tracking-wider font-extrabold text-[11px] border-b border-slate-200">
                   <tr>
                     <th className="py-3.5 px-5">User / Full Name</th>

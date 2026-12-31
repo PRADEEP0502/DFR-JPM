@@ -165,7 +165,7 @@ export const LabelsManagerView: React.FC<LabelsManagerViewProps> = ({
       )}
 
       {/* Grid of Labels */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
         {labels.map(lbl => {
           const assignedCount = bills.filter(b => b.labels.some(l => l.id === lbl.id)).length;
 

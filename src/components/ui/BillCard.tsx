@@ -44,7 +44,7 @@ export const BillCard: React.FC<{ bill: BillRegisterItem; onClick: () => void }>
       </span>
     </span>
     <span className="mt-2 flex items-center justify-between gap-2 text-xs text-slate-500">
-      <span className="truncate">
+      <span className="min-w-0">
         {STAGE_DISPLAY_NAMES[bill.current_stage] || bill.current_stage}
         {' · '}
         <span className="font-medium text-slate-700">{bill.current_holder_name}</span>

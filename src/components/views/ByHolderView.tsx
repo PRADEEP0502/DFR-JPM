@@ -168,7 +168,7 @@ export const ByHolderView: React.FC<ByHolderViewProps> = ({
         ) : (
           <>
             {/* Desktop / Tablet View (7-Column Table) */}
-            <div className="hidden sm:block overflow-x-auto">
+            <div className="hidden wide:block overflow-x-auto">
               <DataTable className="w-full text-left text-xs min-w-[680px] border-collapse">
                 <thead className="bg-slate-100/95 text-slate-600 uppercase tracking-wider font-extrabold text-[11px] border-b border-slate-200 sticky top-0 z-10 backdrop-blur">
                   <tr>
@@ -315,7 +315,7 @@ export const ByHolderView: React.FC<ByHolderViewProps> = ({
             </div>
 
             {/* Mobile View: Compact Responsive List */}
-            <div className="sm:hidden divide-y divide-slate-100 p-2 space-y-2">
+            <div className="grid gap-2 p-2 md:grid-cols-2 md:gap-3 md:p-3 wide:hidden">
               {sortedUserWorkload.map(
                 (
                   { user, personBills, totalAmount, oldestAge, criticalCount },

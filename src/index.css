@@ -108,33 +108,39 @@ span[class*="rounded"] {
   main table th, main table td { padding-left: 0.6rem !important; padding-right: 0.6rem !important; }
 }
 
-/* Phones: each table row becomes a card (labels are set by DataTable) */
-@media (max-width: 767px) {
-  table.data-table, table.data-table tbody { display: block; min-width: 0 !important; width: 100%; }
-  table.data-table thead { display: none; }
-  table.data-table tbody tr {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px 12px;
-    padding: 14px 16px;
-  }
-  table.data-table tbody td {
-    display: block;
-    min-width: 0;
-    padding: 0 !important;
-    text-align: left !important;
-    white-space: normal !important;
-    overflow-wrap: anywhere;
-  }
-  table.data-table tbody td[data-wide], table.data-table tbody td[colspan] { grid-column: 1 / -1; }
-  table.data-table tbody td[data-label]:not([data-label='']):not([data-label='Action']):not([data-label='Actions'])::before {
-    content: attr(data-label);
-    display: block;
-    margin-bottom: 2px;
-    font-size: 11px;
-    font-weight: 500;
-    color: #64748b;
-  }
-  table.data-table tbody td .justify-end { justify-content: flex-start; }
-  table.data-table tbody td .ml-auto { margin-left: 0; }
+@media (min-width: 768px) and (max-width: 1279px) {
+  main table th, main table td { padding-left: 0.35rem !important; padding-right: 0.35rem !important; }
+}
+
+/* Phones and tablets: each table row becomes a card (class and labels are set by DataTable) */
+table.as-cards, table.as-cards tbody { display: block; min-width: 0 !important; width: 100%; }
+table.as-cards thead { display: none; }
+table.as-cards tbody tr {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 12px;
+  padding: 14px 16px;
+}
+table.as-cards tbody td {
+  display: block;
+  min-width: 0;
+  padding: 0 !important;
+  text-align: left !important;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+}
+table.as-cards tbody td[data-wide], table.as-cards tbody td[colspan] { grid-column: 1 / -1; }
+table.as-cards tbody td[data-label]:not([data-label='']):not([data-label='Action']):not([data-label='Actions'])::before {
+  content: attr(data-label);
+  display: block;
+  margin-bottom: 2px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #64748b;
+}
+table.as-cards tbody td .justify-end { justify-content: flex-start; }
+table.as-cards tbody td .ml-auto { margin-left: 0; }
+@media (min-width: 768px) {
+  table.as-cards tbody tr { grid-template-columns: repeat(4, 1fr); }
+  table.as-cards tbody td[data-wide] { grid-column: span 2; }
 }

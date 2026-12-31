@@ -146,12 +146,12 @@ export const CriticalA10View: React.FC<CriticalA10ViewProps> = ({
         ]}
       />
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <section className="panel p-4">
           <h2 className="mb-2 px-2.5 text-base font-semibold">By current holder</h2>
           <BarList items={sortedHolders.map(h => ({ key: h, label: h, ...holderBreakdown[h] }))} color="#dc2626" />
         </section>
-        <section className="panel hidden p-4 lg:block">
+        <section className="panel hidden p-4 md:block">
           <h2 className="mb-2 px-2.5 text-base font-semibold">By category</h2>
           <BarList
             items={sortedCategories.map(c => ({ key: c, label: c, ...categoryBreakdown[c] }))}
@@ -222,7 +222,7 @@ export const CriticalA10View: React.FC<CriticalA10ViewProps> = ({
           <BillCardList
             bills={[...filteredCriticalBills].sort((a, b) => b.age_days - a.age_days)}
             onSelect={onSelectBill}
-            className="md:grid-cols-2 xl:grid-cols-3"
+            className="md:grid-cols-2 3xl:grid-cols-3"
           />
         )}
       </div>
