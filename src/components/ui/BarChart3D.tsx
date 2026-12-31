@@ -9,12 +9,15 @@ interface BarChartProps {
   data: Bar3DItem[];
   colorScheme?: 'blue' | 'purple' | 'emerald';
   onItemClick?: (item: Bar3DItem, index: number) => void;
+  /** On phones, show one full-width row per item so long names read straight */
+  rowsOnPhone?: boolean;
 }
 
 export const BarChart3D: React.FC<BarChartProps> = ({
   data,
   colorScheme = 'purple',
   onItemClick,
+  rowsOnPhone = false,
 }) => {
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
@@ -22,6 +25,7 @@ export const BarChart3D: React.FC<BarChartProps> = ({
   const boxRef = useRef<HTMLDivElement>(null);
   const [boxWidth, setBoxWidth] = useState(800);
   const isEmpty = !data || data.length === 0;
+  const asRows = rowsOnPhone && boxWidth < 520;
   useLayoutEffect(() => {
     const box = boxRef.current;
     if (!box) return;
@@ -30,7 +34,7 @@ export const BarChart3D: React.FC<BarChartProps> = ({
     const ro = new ResizeObserver(measure);
     ro.observe(box);
     return () => ro.disconnect();
-  }, [isEmpty]);
+  }, [isEmpty, asRows]); // the measured box changes when the layout switches (e.g. phone rotated)
 
   if (isEmpty) return null;
 
@@ -67,6 +71,42 @@ export const BarChart3D: React.FC<BarChartProps> = ({
 
   const svgWidth = Math.min(800, boxWidth);
   const small = svgWidth < 520;
+
+  if (asRows) {
+    return (
+      <div ref={boxRef} className="w-full space-y-1 select-none">
+        {data.map((item, idx) => (
+          <button
+            key={item.name}
+            type="button"
+            onClick={() => onItemClick?.(item, idx)}
+            className="block w-full py-2 text-left rounded-xl active:bg-slate-50 touch-manipulation cursor-pointer"
+          >
+            <span className="flex items-baseline justify-between gap-3">
+              <span className="min-w-0 break-words text-[15px] font-bold text-slate-900">{item.name}</span>
+              <span className="shrink-0 whitespace-nowrap">
+                <span className="text-xl font-black text-slate-900">{item.bills}</span>
+                <span className="ml-1 text-xs font-bold text-slate-500">{item.bills === 1 ? 'Bill' : 'Bills'}</span>
+                <span className="ml-2 inline-block w-9 text-right text-xs font-bold text-slate-500">
+                  {((item.bills / Math.max(totalBills, 1)) * 100).toFixed(0)}%
+                </span>
+              </span>
+            </span>
+            <span className="mt-1.5 block h-3.5 w-full overflow-hidden rounded-full bg-slate-100">
+              <span
+                className="block h-full rounded-full"
+                style={{
+                  width: `${(item.bills / maxVal) * 100}%`,
+                  background: `linear-gradient(90deg, ${themes.startColor}, ${themes.endColor})`,
+                }}
+              />
+            </span>
+          </button>
+        ))}
+      </div>
+    );
+  }
+
   const paddingTop = small ? 34 : 45;
   const paddingLeft = small ? 26 : 45;
   const paddingRight = small ? 4 : 35;

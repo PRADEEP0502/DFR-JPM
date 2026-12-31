@@ -436,7 +436,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <Card3D noTilt={true} className="p-5 sm:p-7 shadow-sm border border-slate-200" glowColor="rgba(2, 132, 199, 0.15)">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4 mb-4">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-sky-100 text-sky-700 flex items-center justify-center font-bold">
+            <div className="w-10 h-10 shrink-0 rounded-2xl bg-sky-100 text-sky-700 flex items-center justify-center font-bold">
               <Users className="w-5 h-5" />
             </div>
             <div>
@@ -465,6 +465,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {holderChartData.length > 0 ? (
             <BarChart3D
               data={holderChartData}
+              rowsOnPhone
               colorScheme="blue"
               onItemClick={item => {
                 const u = (users || []).find(
